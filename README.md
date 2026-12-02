@@ -4,6 +4,7 @@ A personal Claude Code and Codex skill kit for programming work — built to rep
 
 Six skills chained together, plus two standalone skills you run on demand.
 
+[![groundwork: how it works](https://img.youtube.com/vi/abc123XYZ/maxresdefault.jpg)](https://youtu.be/YPFJvc5Wbc8)
 ## The chain
 
 - `feature-development` — entry point. Figures out whether a request is new work or a continuation of something already in progress, then routes into the rest.
