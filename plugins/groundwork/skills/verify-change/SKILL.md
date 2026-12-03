@@ -22,6 +22,7 @@ You need the plan and the approved test plan for this work (`plans/`), and a tas
 - **How to run it:** the test plan's "How to run and observe" section says how to start or reach the system, which accounts and data to use, where to see results, and how to trigger time-based cases. Use it. If a project script already drives these checks, use that too.
 - **If that section is missing, or doesn't work when you try it:** stop and report it as blocked. Don't guess, and don't invent your own way to run or observe the system. The user can fix the test plan and the loop continues.
 - **Accounts and data:** use the ones it names. Only create what's missing through the system's normal paths.
+- **Real dependencies:** check that every service the task's cases go through is running for real, as the test plan's "Real or stand-in" says: your own services, other teams' services, the vault, the policy service, the queue. A mock or stand-in for one of them answers whatever it was set up to answer, so a case that goes through it shows nothing about the real system. Effects that reach real people or real money (email, SMS, payments) are the exception: those stay stubbed or in test mode, and you record that.
 
 ## Step 2 — Keep the check independent
 
@@ -39,6 +40,7 @@ When the test plan comes from `course-correct`, skip the IDs under `Removed or r
 For each case, record:
 
 - the steps you actually did, in short
+- what it ran against: which services were real, and which (if any) were stubs or stand-ins
 - what you observed, as an exact excerpt (status and body, a log line, a stored row), not a paraphrase
 - the result: **pass** (matches the case's `Result:`), **fail** (doesn't), or **not verified** (couldn't be run, with the reason)
 
@@ -57,6 +59,7 @@ Keep the cost proportional to what's at stake:
 - **The system's behavior looks reasonable but differs from the test plan:** the test plan may be wrong. Stop and ask the user. Do not edit the test plan or its expected results yourself. If the user agrees, `course-correct` is the way to change it.
 - **Behavior that doesn't match the plan's Approach** (a timer where the plan says a queue): that is a failure, even if the visible result looks right.
 - **A case can't be run:** mark it **not verified** and say why. Never mark it pass.
+- **A case's outcome came from a stand-in** (a fake service decided whether the request was allowed, or what data came back): mark it **not verified**, name the stand-in, and say what's needed to run it for real. Never mark it pass, even when everything else matches.
 
 ## Step 5 — Write the verification file
 
@@ -90,6 +93,8 @@ Environment: <where this ran, and the commit if known>
 
 **Steps:** <what was done, in short>
 
+**Ran against:** <the real services; any stub or stand-in, named>
+
 **Observed:** <exact excerpt>
 
 **Result:** pass
@@ -105,7 +110,7 @@ Environment: <where this ran, and the commit if known>
 **Result:** fail
 
 ## Not verified
-- <ID, and why it couldn't be run>
+- <ID, and why it couldn't be run, or which stand-in decided its outcome>
 
 ## Left behind
 - Test accounts, records, or other data this check created.

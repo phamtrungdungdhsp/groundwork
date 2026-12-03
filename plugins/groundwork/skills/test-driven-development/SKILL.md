@@ -11,7 +11,7 @@ This is where the test plan and the plan finally become real code. Two things ca
 
 ## Before starting
 
-You need an approved test plan (from `writing-test-plan`) and the plan it came from (for the Contract and Approach details). Work through one task at a time, in the order the plan lists them.
+You need an approved test plan (from `writing-test-plan`) and the plan it came from (for the Contract and Approach details, and the Impact section). Work through one task at a time, in the order the plan lists them. Rows in the plan's Impact section that point at the current task are part of it: an existing endpoint, job or service check listed there gets changed in this task, even when it lives in another module or repo.
 
 ## Step 1 — Discover the project's actual architecture
 
@@ -51,6 +51,14 @@ Translate the test case directly: its numbered setup/action steps become the arr
 
 Once a task's tests are all written, cross-check them against that task's section of the test plan: every test-plan ID has exactly one test, and no test exists that doesn't trace back to an ID. If you believe an extra test is genuinely needed, say so and ask rather than adding it silently — the test plan is the agreed contract for this step.
 
+### Fakes and stand-ins
+
+A fake that is kinder than the real thing hides exactly the bugs these tests exist to catch: a vault fake that returns a value for every key means the "create the key if it's missing" code never runs; a policy fake that says yes to everything hides a real refusal. When a test replaces a dependency on the path it is testing:
+
+- **Behave like the real thing.** Return nothing when the real thing would have nothing, refuse what the real thing would refuse, and derive keys, IDs and signatures with the same code the real path uses, never a copy of it.
+- **Reuse before you write.** If the project already has a fake or an in-memory version for this dependency, use it and fix it if it's wrong, rather than writing a looser one inline.
+- **A fake can't prove a core flow.** If a fake decides the outcome of a flow the feature can't do without (whether the request is allowed, whether data is found), the flow is not done until it has run against the real services. `verify-change` does that run; note in the test which fake it relies on so the gap stays visible.
+
 When the test plan comes from `course-correct`, its `Removed or replaced` table lists original IDs whose tests must be deleted or replaced, so don't leave a test guarding behavior the correction dropped. Tests for IDs in `Still must hold` stay as they are and must stay green.
 
 ## Step 4 — Confirm red
@@ -59,6 +67,7 @@ Run the tests you just wrote, before any implementation exists. Every one of the
 
 - A failure because the behavior doesn't exist yet (an assertion failed, or the code under test doesn't exist) is a correct red. Good.
 - A failure because of a typo, import error, or broken test setup is not a meaningful red — fix the test itself first.
+- A failure somewhere other than the behavior being asserted is not a meaningful red either: an error thrown during setup, a fake that refuses a call the real path would never make, a request that could never succeed against the real service. Read the failure and make sure it fails at the assertion the `Result:` describes.
 - If a test unexpectedly **passes** with no implementation, stop before writing any code. Either the behavior already exists somewhere (this task may be redundant — check with the user) or the test isn't actually exercising the thing it claims to — a false positive that would give false confidence later.
 
 ## Step 5 — Implement, minimally, in the right place
@@ -77,7 +86,11 @@ These are the bugs that separate code that works in a demo from code that surviv
 
 **Race conditions.** Whenever more than one request or process can act on the same resource concurrently, decide on purpose what should happen — don't let it be accidental. Ask: if two of these ran at the exact same instant, what's the correct outcome? Sometimes last-write-wins is genuinely fine — overwriting a "last seen" timestamp costs nothing if one update gets lost. Sometimes it isn't — two requests both decrementing the same inventory count, or both approving the same withdrawal, is a real bug. That needs an actual mechanism: an atomic database-level update, optimistic locking (a version check that rejects a stale write), or pessimistic locking (holding a row lock for the duration). If it's unclear which category a given resource falls into, ask rather than defaulting to whichever is easiest to code.
 
+A mechanism only protects the writers that use it. Before relying on one, search for every place that writes the same state, including existing code in other modules, and put all of them under the same lock (taken in the same order) or the same atomic update. Read the data you're about to change after taking the lock, never before: a value read before the lock can be stale by the time it's written back.
+
 **Atomicity.** When one logical action involves multiple writes (several tables, or a write plus a side effect), decide what happens if it fails halfway through. If a partial completion would leave the system in a broken state — an order recorded but inventory never deducted — wrap the writes in a transaction so they succeed or fail together. When the writes span systems that can't share a transaction (your database and a third-party API), a transaction can't solve it — flag this to the user so they can decide on a compensating strategy (retry, reconciliation job, outbox pattern) rather than silently shipping the gap.
+
+The opposite mistake is just as common: an effect outside the database that can't be undone (deleting from a vault, sending an email, calling another service, writing a file) placed inside a transaction. If the transaction rolls back, the rows come back and the effect stays done. Run such effects only after the outermost commit, through an existing after-commit hook or an outbox with retries. Check where the outermost transaction actually ends: the function you're writing may itself be called inside one.
 
 **Consistency.** Business rules often imply invariants that must always hold — a balance that can never go negative, a total that must always equal the sum of its parts. Make sure the implementation actually enforces these at a real boundary (a check before the write, a database constraint, a transaction) rather than trusting every code path to maintain them by convention. If eventual consistency is genuinely acceptable here (a cache that can lag by a few seconds, say), that's a fine choice — but make it a deliberate one, and say so, rather than something that falls out of the architecture by accident.
 
@@ -86,6 +99,8 @@ These are the bugs that separate code that works in a demo from code that surviv
 **Timeouts on external calls.** Any call out to something you don't control — another service, the database, a queue — should have a timeout. Without one, a single slow or hung dependency can pile up requests and exhaust connections or threads for the whole system, turning one dependency's bad day into an outage of your own.
 
 **Unbounded queries.** Loading an entire table or collection with no limit works fine while the data is small and quietly becomes a memory or latency problem as it grows. If a query's result size scales with user data over time, paginate it or cap it rather than assuming today's data volume is forever.
+
+**Messy input at the boundary.** IDs and names that come from outside (uppercase UUIDs, extra spaces, malformed values) should be normalized once, where they enter, and validated before any query or key is built from them. Otherwise the same thing gets two keys or two signatures, or a bad value reaches the database. In a batch, refuse the bad item and carry on with the rest, unless the plan says the batch is all or nothing.
 
 **Authorization on the resource, not just the request.** Checking that someone is logged in isn't the same as checking that they're allowed to touch the specific resource they're asking for — an endpoint that checks "is there a valid session" but not "does this session's user actually own the record being requested" will happily hand back someone else's data. Whenever an endpoint or function takes an identifier from the caller, confirm the caller is authorized for that specific instance, not just authorized to call the endpoint in general.
 
@@ -112,4 +127,8 @@ Once the test plan is approved, keep going on your own: if verification passes, 
 - the Approach can't be followed, or a decision the plan flagged needs the user,
 - or every task is done and verified.
 
-At the end, point the user to the verification file as the thing to review.
+## Before calling it ready for a pull request
+
+When every task is done and verified, check the work installs and builds from a clean checkout (a fresh worktree or clone of the branch, in every repo the work touched): no dependency pointing at a local path or tarball, no version that hasn't been published, no generated file that the build needs but isn't committed. Report anything that fails. Don't say it's ready for a pull request until this passes.
+
+At the end, point the user to the verification file as the thing to review, and list any core flow that `verify-change` could only mark not verified.

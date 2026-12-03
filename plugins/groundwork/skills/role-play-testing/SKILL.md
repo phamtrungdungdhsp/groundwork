@@ -1,6 +1,6 @@
 ---
 name: role-play-testing
-description: Test a running system by playing its real actors - customer, admin, new user, someone careless or malicious - and doing what they would do through its real interfaces, then judging whether each outcome makes sense for that person. Finds the issues and gaps scripted end-to-end tests miss, and produces a findings report. Reports only, never fixes. Run on demand against a local or staging system, never production.
+description: Test a running system by choosing its user-facing flows from the plan and its verification (core flows first, flagging any never run end to end), then playing its real actors - customer, admin, new user, someone careless or malicious - and doing what they would do through its real interfaces, then judging whether each outcome makes sense for that person. Every service the flows touch must be real. Finds the issues and gaps scripted end-to-end tests miss, and produces a findings report that opens with a per-flow coverage table. Reports only, never fixes. Run on demand against a local or staging system, never production.
 disable-model-invocation: true
 ---
 
@@ -23,21 +23,37 @@ These are real actions with real effects, so settle this before doing anything e
 - **Effects that leave the system:** check whether actions here can reach real people or real money, such as emails, SMS, payments, or third-party APIs. If they might, confirm they're stubbed or in test mode before triggering them.
 - **Accounts and data:** find out which test accounts and seed data to use for each role. Only create what's missing if the system allows it through its normal paths.
 
-## Step 2 — Cast the actors and their goals
+## Step 2 — Choose the flows to test
 
-Work out who uses this system from what the user told you, then from docs, plans, and the roles and permissions in the code. For each actor, write down:
+Coverage should come from the feature, not from what you happen to remember about it. So before casting anyone, list what the feature lets people do and how much of that has really been proven.
+
+1. **Read what was planned and checked.** Find the plan in `plans/` for the feature being tested, and its `-verification.md` if there is one (follow any `Corrects:` chain to the newest correction). If there is no plan, ask the user to name the flows, and still show the list back before starting.
+2. **List the flows.** Write a numbered list of user-facing flows, each phrased as what a person does: "an editor imports a .env file into an application", not "Task 6". One flow often spans several tasks and several services.
+3. **Say how each flow has been proven so far,** from the verification file's "Ran against" lines and the test plan:
+   - `real stack`: run end to end, through every real service
+   - `partial`: checked, but some services were stand-ins; name them
+   - `never run`: only unit tests, or not checked at all
+4. **Mark the core flows,** the ones the feature can't do without.
+
+Then ask the user which flows to test, once, as one multi-select question: core flows first and recommended, and every flow that isn't `real stack` flagged. If the list is too long for a single question, show the numbered list and ask which numbers. Don't turn it into a run of open questions.
+
+## Step 3 — Cast the actors for the chosen flows
+
+For each chosen flow, work out who does it, from what the user told you, then from docs, the plan, and the roles and permissions in the code. For each actor, write down:
 
 - **Who they are** and what they can access
-- **What they're trying to get done**, as a goal rather than a list of steps ("get a refund for a damaged order", not "click Orders, click Refund")
+- **What they're trying to get done**, as a goal taken from the flow rather than a list of steps ("get a refund for a damaged order", not "click Orders, click Refund")
 - **What they know**, since a first-time user and a daily operator read the same screen very differently
 
 Include at least one actor who doesn't follow the happy path when the scope allows it: someone careless who double-clicks, abandons halfway, and enters odd values, or someone malicious who tries to reach what isn't theirs. These actors often find the most serious problems.
 
-Keep the cast to what the user asked about. If they named a feature, cast the actors who touch that feature, usually two to five. Don't try to cover the whole system.
+Keep the cast to the chosen flows, usually two to five actors. Don't try to cover the whole system.
 
-Show the user the cast and each actor's goals in a few lines, along with the environment you'll use. Then stop and wait for them to confirm or adjust it.
+**Every dependency is real.** List the services the chosen flows go through and check that each is running for real, not as a mock or stand-in. Effects that reach real people or real money stay stubbed, as Step 1 says, and that's fine. If a service can't run for real, the flows that need it are `not run`, with the reason. Never count them as passed.
 
-## Step 3 — Play each actor
+Show the user the flows, the cast and each actor's goals in a few lines, along with the environment you'll use and any flow that can't run for real. Then stop and wait for them to confirm or adjust it.
+
+## Step 4 — Play each actor
 
 Work through one actor's goal at a time, and stay in character:
 
@@ -54,7 +70,7 @@ Record each action and what came back as you go, because the report needs exact 
 
 If something blocks an actor, record it and carry on with whatever isn't blocked. Don't fix the system, change its config, or edit its data to get past it.
 
-## Step 4 — Check the outcome
+## Step 5 — Check the outcome
 
 After each goal, step out of character and check three things:
 
@@ -64,7 +80,7 @@ After each goal, step out of character and check three things:
 
 This is also when to read code, if it helps explain a problem you've already seen. Findings come from what you observed in the running system. A problem you only suspect from reading code goes in the report marked as suspected, not as a finding.
 
-## Step 5 — Write the report
+## Step 6 — Write the report
 
 Get the real current date and time from the system (e.g. run `date +%Y-%m-%d-%H%M`), then save to:
 
@@ -78,8 +94,15 @@ Create the directory at the project root if it doesn't exist. `<slug>` is a shor
 # Role-Play Report: <what was tested>
 Environment: <where this ran, and which version or commit if known>
 
+Plan: plans/<plan file>, if there is one
+
+## Coverage
+| Flow | Core | Result | Evidence |
+|------|------|--------|----------|
+| <flow, as what a person does> | yes / no | works / broken / blocked / not run | <finding IDs, or the step that showed it works; for not run, why> |
+
 ## Summary
-A few sentences: overall, could these actors get done what they came for? What's the most important thing to know?
+A few sentences. If any core flow isn't `works`, the first sentence names it. Then: overall, could these actors get done what they came for? What's the most important thing to know?
 
 ## Actors and goals
 | Actor | Goal | Outcome |
@@ -109,7 +132,7 @@ A few sentences: overall, could these actors get done what they came for? What's
 - Anything that looks wrong but wasn't observed in the running system, and why.
 
 ## Not covered
-- What this session didn't test or was blocked from testing.
+- Anything else this session didn't test inside the chosen flows (flows that weren't run are already in Coverage).
 
 ## Left behind
 - Test accounts, records, or other data this session created.
@@ -127,10 +150,17 @@ And these types:
 - **Gap** — it does what it was built to do, but nobody built something this actor needs.
 - **Usability** — it works, but this actor would struggle to understand or use it.
 
-Leave out sections with nothing in them, except `Findings`. If you found nothing, say so plainly, and make `Not covered` clear about what that result does and doesn't show.
+Coverage results mean:
+
+- **works** — the flow ran end to end through real services and the actor got what they came for.
+- **broken** — it ran, and a finding stops it or makes its result wrong.
+- **blocked** — something outside the flow stopped it before it could be judged (an account couldn't be set up, an earlier step failed).
+- **not run** — it wasn't tested, including when a service it needs could only run as a stand-in.
+
+Leave out sections with nothing in them, except `Coverage` and `Findings`. If you found nothing, say so plainly, and make `Coverage` and `Not covered` clear about what that result does and doesn't show.
 
 Don't delete the data listed under `Left behind` unless the user asks.
 
 ## After saving
 
-Tell the user where the report was saved, then give a short recap: which goals were achieved and the high-severity findings. Then stop. Which findings matter and what to do about them is the user's decision.
+Tell the user where the report was saved, then give a short recap: first any core flow that isn't `works`, then the high-severity findings, then which goals were achieved. Then stop. Which findings matter and what to do about them is the user's decision.

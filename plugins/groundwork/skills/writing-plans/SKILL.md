@@ -1,6 +1,6 @@
 ---
 name: writing-plans
-description: Use this once the problem is understood (typically right after a discovery/mental-model step) and it's time to turn it into a concrete plan before writing any code. Produces a short, plain-English plan file — an overview that tells the story (how it works before and after) with a glossary, goals, a single list of database changes (when there are any) mapped to the tasks that need them, a task breakdown where each task has a concrete scenario, a goal, what it depends on, the decisions and rules (the mechanisms chosen, such as sync vs async, REST vs gRPC, queue vs event emitter) and a workflow, open rollout questions, and an explicit out-of-scope list — saved to plans/ so it can be reviewed and later followed by an execution step. Trigger for "let's plan this out", "break this into tasks", "write a plan for X", or any multi-step coding work about to start. Do NOT use for a single, obvious, one-step change — planning ceremony for a one-line fix just adds friction.
+description: Use this once the problem is understood (typically right after a discovery/mental-model step) and it's time to turn it into a concrete plan before writing any code. Produces a short, plain-English plan file — an overview that tells the story (how it works before and after) with a glossary, goals, a single list of database changes (when there are any) mapped to the tasks that need them, an impact list of everything outside the new code that the change reaches (other readers and writers in every repo, copies, existing data in every store, third-party limits), a task breakdown where each task has a concrete scenario, a goal, what it depends on, the decisions and rules (the mechanisms chosen, such as sync vs async, REST vs gRPC, queue vs event emitter) and a workflow, open rollout questions, and an explicit out-of-scope list — saved to plans/ so it can be reviewed and later followed by an execution step. Trigger for "let's plan this out", "break this into tasks", "write a plan for X", or any multi-step coding work about to start. Do NOT use for a single, obvious, one-step change — planning ceremony for a one-line fix just adds friction.
 ---
 
 # Writing Plans
@@ -34,6 +34,9 @@ The story in plain language: how things work today, what goes wrong or is missin
 ## Goal
 The overall outcome this plan needs to achieve. What does "done" look like, described as an outcome — not a list of steps.
 
+## Repos and services
+(only when the work touches more than one repo or running service) One line each: the name, where it lives (a path or URL), and what this plan changes in it.
+
 ## Assumptions
 Things this plan takes for granted — if one of these turns out to be false, the plan itself needs to change, not just a task. Skip this section entirely if there's genuinely nothing to flag.
 - ...
@@ -45,9 +48,20 @@ Things this plan takes for granted — if one of these turns out to be false, th
 |---|--------|-----------|
 | D1 | What changes (new table / new column / index...) and what it holds, in plain English. | Task N (creates it), Task M (reads it), ... |
 
-**Existing data:** whether current rows are safe, and whether anything needs backfilling.
-
 **Order of migration:** which changes must land together or before others.
+
+## Impact
+(skip when the plan changes nothing that already exists) What the change reaches beyond the new code. See "Checking boundaries".
+
+| What changes | Who reads or writes it | Where | Handling |
+|--------------|------------------------|-------|----------|
+| <concept the plan changes> | <endpoint, job, service check, message, SDK...> | <repo and file or module> | Task N, or "no change needed, because ..." |
+
+**Copies:** (only when the plan adds a copy of something) each event that changes the original, and what the copy does: follows, is rebuilt, or the event is refused.
+
+**Existing data:** for each store the change touches (database, vault, cache, queue, files, another service's data): safe as is, needs moving (by which task), or needs a transition path.
+
+**Outside limits:** (only when the plan picks a key, name or payload format for a third-party system) its real limits (length, size, rate, allowed characters) and where they come from.
 
 ## Tasks
 
@@ -121,10 +135,25 @@ Database changes are the thing most easily lost in a plan: they get mentioned in
 
 - Give each change an ID (D1, D2, ...) and list which tasks create, read, write, or rely on it. Each task that touches a change repeats the IDs on its own `Database:` line, so the link can be read from either side. The two must agree.
 - **Put all schema changes in one early task, normally Task 1.** The schema is the foundation the other tasks build on; once it exists, tasks that don't depend on each other can be built in parallel. Don't scatter migrations into the tasks that first use them. Task 1 is the only task that *creates* a D-number.
-- Always say what happens to existing data (safe as-is, needs a default, needs a backfill). This is the part that is risky and easiest to skip.
+- Always say what happens to existing rows (safe as-is, needs a default, needs a backfill), under **Impact → Existing data**, next to the other stores. This is the part that is risky and easiest to skip.
 - Data-only work, such as backfills or seed data, is not a schema change but belongs in the same section if the plan needs it.
 - Describe the change in plain English: what it holds and why. Column types and SQL belong to execution, not the plan.
 - If the plan makes no database changes, leave the section and the `Database:` lines out entirely.
+
+### Checking boundaries (the Impact section)
+
+Most bugs that survive a careful plan sit where no task looks: code outside the plan that still uses the old behavior, a copy that stops matching its original, an old writer that skips the new lock, data stored before the change. Each task looks inward, so this check looks outward, once, before the task list is final.
+
+Do it when the plan changes something that already exists: the type, format or meaning of data, where something is stored, who owns it, a new kind of an existing thing (a new kind of tenant, a new key type), or an existing contract. A plan that only adds something new and self-contained skips it.
+
+- **Readers and writers.** For each concept the plan changes, search the code in every repo and service involved (see Repos and services) for everything that reads or writes it: other endpoints, background jobs, permission checks in other services, request messages between services, SDKs, test fakes. Search, don't recall from memory. Each one gets a task, or a row saying "no change needed, because ...". If you couldn't search a repo, say so and mark the row `[not searched]`. Example: a plan changes which key encrypts a secret; the search finds a second reveal endpoint still reading the old key, and a policy service that rejects the new kind of tenant. Both become tasks.
+- **Copies.** When the plan adds a copy of something (a wrapped key, a cache, an index, a denormalized column, a list kept in another service), list every event that changes the original (edit, rotate, delete, move, permission change) and what the copy does each time. Each event becomes a test case.
+- **Shared writers.** When a task guards some state against races, list every writer of that state, including existing code in other modules, and give all of them one mechanism (one lock and one lock order, or one atomic update). Write it as a Rule on that task, with "the data is read after the lock is taken, never before".
+- **Shared storage.** When data that was kept apart (one store per tenant, per account) moves into one shared store, every key, lock, scan and delete must be scoped by owner. Write that as a Rule; it gets a two-owner test case.
+- **Outside limits.** Before choosing a key, name or payload format for a third-party system (vault, queue, cloud storage, an external API), look up its real limits and write them down with their source. A generated key that is longer than the vault allows fails only in a real environment.
+- **Existing data.** For every store the change touches, not only the database, say whether existing data is safe, needs moving, or needs a transition path. New routing or a new key format can make stored data unreachable without a single row changing.
+
+Keep the section to what the search actually found. An empty check is fine and leaves the section out; a padded one hides the rows that matter.
 
 ### Writing a task's Contract
 
@@ -191,6 +220,8 @@ While writing a task, check whether it has one of these shapes, and if it does, 
 - Could two requests act on the same resource at the same time? Decide whether that's fine as-is (last-write-wins) or needs to be prevented, and note whichever it is — in the Contract if it changes the boundary's behavior, in Assumptions if it's a decision that applies more broadly than one task.
 - Does this task write to more than one place as one logical action? Decide whether partial failure is acceptable, and note it if that isn't already obvious from the Workflow.
 
+When a task does have one of these shapes, cover every path that can cause it, not only the new code: a lock on the new path does nothing if an existing path writes the same rows without it (see "Shared writers" above). An effect outside the database that can't be undone (deleting from a vault, sending an email, calling another service) happens only after the database work is committed, so a rollback can't leave it done; say how in the task's Decisions (an existing after-commit hook, or an outbox with retries).
+
 Most tasks are none of these — a task that reads one row once has nothing to flag here. Only raise it when a task genuinely has one of these shapes; asking about locking strategy for a simple read is the same kind of overthinking this whole kit exists to avoid.
 
 ### Writing a task's Workflow
@@ -228,4 +259,4 @@ plans/<YYYY-MM-DD-HHmm>-<slug>.md
 
 ## After saving
 
-Tell the user where the plan was saved, then give a short recap — the Overview and the task names/goals are usually enough, not the full file contents again since they can open it. Then stop. Don't move on to executing the plan or writing code until the user has reviewed it and says to proceed; they may want to reorder, merge, split, or cut tasks first, and building on top of an unapproved plan risks redoing the work.
+Tell the user where the plan was saved, then give a short recap — the Overview, the task names/goals, and the Impact rows if there are any (the user often knows a reader the search missed) are usually enough, not the full file contents again since they can open it. Then stop. Don't move on to executing the plan or writing code until the user has reviewed it and says to proceed; they may want to reorder, merge, split, or cut tasks first, and building on top of an unapproved plan risks redoing the work.

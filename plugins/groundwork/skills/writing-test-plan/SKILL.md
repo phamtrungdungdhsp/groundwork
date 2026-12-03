@@ -15,7 +15,7 @@ A test case earns its place here only if someone could read it and go run it by 
 
 ## Before writing the test plan
 
-You need an approved plan (from `writing-plans`) to work from — read the plan file in `plans/`. Each task's Goal, Contract (if it has one), Approach (if it has one), and Workflow are what test cases are derived from: the Goal says what should end up being true, the Contract (when present) pins down the exact boundary behavior including its error cases, the Approach (when present, written as Decisions and Rules) names the mechanisms chosen and the invariants, and so what can go wrong with them, the Scenario shows the real situation the task is for and is a good source for the happy-path case, and the Workflow hints at what could go wrong at each step.
+You need an approved plan (from `writing-plans`) to work from — read the plan file in `plans/`. Each task's Goal, Contract (if it has one), Approach (if it has one), and Workflow are what test cases are derived from: the Goal says what should end up being true, the Contract (when present) pins down the exact boundary behavior including its error cases, the Approach (when present, written as Decisions and Rules) names the mechanisms chosen and the invariants, and so what can go wrong with them, the Scenario shows the real situation the task is for and is a good source for the happy-path case, and the Workflow hints at what could go wrong at each step. The plan's Impact section (when present) and each task's Rules name the boundaries that need cases of their own: copies, shared writers, shared storage, outside limits and existing data.
 
 If a task clearly involves a mechanism choice (calling another service, deferred work, a queue) but the plan has no Approach for it, don't invent one to test against. Tell the user the plan is missing it and go back to `writing-plans` first.
 
@@ -36,6 +36,8 @@ Plan: plans/<same-timestamp>-<same-slug>.md
 **Where to see results:** <responses, a stubbed inbox, logs, a read-only view of the database or queue>
 
 **Waiting and time:** <how a time-based case gets triggered without really waiting, when any case depends on time>
+
+**Real or stand-in:** <which services the cases touch, and whether each runs for real; for any that can't, why, and which cases depend on it>
 
 ## Task 1: <task name, matching the plan>
 
@@ -80,6 +82,7 @@ Once the test plan is approved, implementation and verification run on their own
 - **Environment:** local or staging, and the command or address to reach it. Never production.
 - **Accounts and data:** which test accounts and seed data exist, and what's missing and needs creating.
 - **Where to see results:** how to read what the system did. If the task sends email, SMS or payments, say that they go to a stub or test mode, and where to look at them.
+- **Real or stand-in:** list the services the cases go through (your own and other teams' services, the vault, the policy service, the queue) and how each one runs for real locally or in staging. A case that only passes against a stand-in for one of these hasn't shown that the real thing works, so `verify-change` can only mark it not verified. Effects that reach real people or real money (email, SMS, payments) stay in a stub or test mode; say which. If a service can't run for real, say so here so the gap is visible before any code is written.
 - **Waiting and time:** if any case depends on time (a reminder after 24 hours, an expiry, a retry delay), say how it gets triggered without really waiting: a configurable delay, a test clock, or seed data with timestamps already in the past. Choose a way that doesn't change the code under test. If the system has no such way, say so and ask the user how to handle it before finishing the test plan.
 
 Find these out from the project (README, scripts, existing config) first. Only ask the user for what you can't find. A project with nothing to run, such as a library, says how it gets exercised instead (an example script, a REPL call). Keep the section short and factual. Don't pad it.
@@ -101,6 +104,20 @@ Test these through what the system shows (responses, stored records, logs, an ad
 These cases also catch an agent that quietly swaps in a different mechanism: an in-process timer would fail the "pending work survives a restart" case, so the test plan holds the implementation to the Approach the user approved.
 
 Group cases that share a scenario as described in "Keeping the list short" below. Don't pad the list with test cases that don't correspond to anything in the task — every test case should trace back to something the Goal, Contract, or Workflow actually implies needs to hold.
+
+### Cases that come from boundaries
+
+Bugs that pass every per-task test usually sit at a boundary: between this code and an existing path, between an original and its copy, between tenants, between the database and something outside it. When the plan's Impact section or a task's Rules name one of these, add the matching case. Add them only when the plan has that shape:
+
+- **A copy of something** (a wrapped key, cache, index, denormalized column): for each event that changes the original, "the original changes, and the copy follows" (or "the change is refused").
+- **State guarded against races:** "another writer changes it at the same time, and the result is still correct", where the other writer is an existing path named in the plan, not only a second call to the new code. Type: concurrency.
+- **An effect outside the database** (deleting from a vault, sending an email, calling another service) in the same action as database writes: "a later step fails, and the earlier external effect never happened".
+- **Shared storage:** two owners with look-alike data (same names, same suffixes). Acting as one (listing, deleting, rotating) leaves the other's data untouched. Type: security.
+- **Outside limits:** the longest real input still fits the third-party limit written in the plan.
+- **IDs from outside:** the same ID in a different form (uppercase, extra spaces) reaches the same record and produces the same keys or signatures; a malformed ID is refused with a clear error before anything is looked up.
+- **Batches:** one bad item is refused, and the others still succeed, each with its own result.
+- **Existing data:** data stored before the change, in each store the plan's Impact lists, can still be reached (or has been moved) afterwards.
+- **A core flow that crosses services:** at least one case that goes through the whole flow from the first service to the last, so the flow is proven end to end and not only piece by piece.
 
 ### Keeping the list short: merge by shared scenario
 

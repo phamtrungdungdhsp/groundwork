@@ -43,7 +43,7 @@ If any of these apply, tell the user what you found and why it looks bigger than
 
 ## Step 4 — Write the correction plan, then stop
 
-Use the same structure and rules as `writing-plans` (Contract, Approach, database changes, flagged concurrency decisions, plain English, no code), but write only what changes. Get the real date and time from the system (e.g. `date +%Y-%m-%d-%H%M`), and save to:
+Use the same structure and rules as `writing-plans` (Contract, Approach, database changes, the boundary check for the Impact section, flagged concurrency decisions, plain English, no code), but write only what changes. If the correction changes something other code reads or writes, search for those readers and writers as `writing-plans` describes; a fix to one path that misses a second path reading the same data is the most common way a correction comes back. Get the real date and time from the system (e.g. `date +%Y-%m-%d-%H%M`), and save to:
 
 ```
 plans/<YYYY-MM-DD-HHmm>-<slug>.md
@@ -71,6 +71,9 @@ What is true once the correction is in.
 **Goal:** what this task achieves.
 
 **Scenario / Depends on / Contract / Decisions / Rules / Workflow:** only the ones that change, in the same formats as `writing-plans`. Always include a Scenario that says what was wrong before and what is true after.
+
+## Impact
+(only when the correction reaches beyond its own tasks) Same format as `writing-plans`.
 
 ## Unchanged
 Everything in the original plan that isn't listed above stays as it is.
