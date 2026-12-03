@@ -86,6 +86,8 @@ Number the correction's tasks from the next number after the highest task number
 
 Put a blank line between every field and before and after every list or table.
 
+Write `plans/.groundwork-active` naming the correction plan and its test plan, as `feature-development` describes.
+
 Tell the user where it was saved, with a short recap. Then **stop and wait for approval**. This plan is where the user confirms the correction was understood correctly.
 
 ## Step 5 — Write the correction test plan, then stop
@@ -123,11 +125,11 @@ Original IDs that stay valid but sit close to the change, so they get checked ag
 
 Leave out `Removed or replaced` and `Still must hold` when they have nothing in them. Don't edit the original test plan, and don't reuse or renumber an original ID.
 
-Then **stop and wait for approval**, as `writing-test-plan` does.
+Then **stop and wait for approval**, as `writing-test-plan` does. The user approves it the way `writing-test-plan` describes, by running the approve command where the tool has one, otherwise by a clear approval in the conversation. Never write the `Status:` line or run the approve command yourself. If a tool call is blocked, stop and ask the user. Don't work around it.
 
 ## Step 6 — Build and verify, on its own
 
-Once the test plan is approved, run the same loop as `feature-development`: `test-driven-development` and `verify-change` over each task in the correction plan, without stopping between tasks. The stop conditions are the ones `test-driven-development` lists.
+Once the test plan is approved, run the same loop as `feature-development`: `test-driven-development` and `verify-change` over each task in the correction plan, without stopping between tasks, with `verify-change` in a fresh, independent agent each time. The stop conditions are the ones `test-driven-development` lists.
 
 Two things are specific to a correction:
 

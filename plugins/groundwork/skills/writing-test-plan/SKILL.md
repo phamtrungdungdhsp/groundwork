@@ -188,3 +188,5 @@ So a plan at `plans/2026-08-26-1430-add-payment-retry.md` produces `plans/2026-0
 ## After saving
 
 Tell the user where the test plan was saved, and give a short recap — how many test cases per task is usually enough, not the full file again. Then stop. Don't start writing actual test code or implementation until the user has reviewed the test plan; they may spot a missing case or disagree with an expected result, and that's much cheaper to fix here than after tests are already written against it.
+
+**Only the user approves the test plan.** Where the tool has groundwork's approve command (see the README), the user approves by running it themselves: it writes the `Status: approved` line and records the approval. Where the tool has no such gate, a clear approval from the user in the conversation counts. Never write the `Status:` line or run the approve command yourself. Once approved, don't edit the test plan or the plan; a change goes through `course-correct`. If a tool call is blocked, stop and tell the user what you were doing. Don't look for another way around it.

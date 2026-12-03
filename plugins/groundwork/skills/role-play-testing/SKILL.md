@@ -1,7 +1,7 @@
 ---
 name: role-play-testing
-description: Test a running system by choosing its user-facing flows from the plan and its verification (core flows first, flagging any never run end to end), then playing its real actors - customer, admin, new user, someone careless or malicious - and doing what they would do through its real interfaces, then judging whether each outcome makes sense for that person. Every service the flows touch must be real. Finds the issues and gaps scripted end-to-end tests miss, and produces a findings report that opens with a per-flow coverage table. Reports only, never fixes. Run on demand against a local or staging system, never production.
-disable-model-invocation: true
+description: Test a running system by choosing its user-facing flows from the plan and its verification (core flows first, flagging any never run end to end), then playing its real actors - customer, admin, new user, someone careless or malicious - and doing what they would do through its real interfaces, then judging whether each outcome makes sense for that person. Every service the flows touch must be real. Finds the issues and gaps scripted end-to-end tests miss, and produces a findings report that opens with a per-flow coverage table. Reports only, never fixes. Use when the user wants the feature tried out the way its real users would ('role-play this', 'test it like a customer would'), or as the final check pair-development offers. Runs against a local or staging system, never production.
+disable-model-invocation: false
 ---
 
 # Role-Play Testing

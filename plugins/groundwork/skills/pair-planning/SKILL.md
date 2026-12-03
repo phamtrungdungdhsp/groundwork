@@ -1,7 +1,7 @@
 ---
 name: pair-planning
-description: Work out the problem, the plan and the test plan together with the user in one conversation, as two colleagues, instead of generating the plan and test plan for them to review afterwards. Replaces the discovery, writing-plans and writing-test-plan chain. The user decides the tasks, what each one does and which test cases it needs; the AI brings its own view, proposes drafts for one piece at a time, challenges gaps, and writes each agreed piece straight into the plan and test plan files, so nothing has to be re-reviewed from the top. Output files are the same as the old chain, so test-driven-development and verify-change work unchanged. Run on demand, for when the user wants to shape the plan themselves.
-disable-model-invocation: true
+description: Work out the problem, the plan and the test plan together with the user in one conversation, as two colleagues, instead of generating the plan and test plan for them to review afterwards. Replaces the discovery, writing-plans and writing-test-plan chain. The user decides the tasks, what each one does and which test cases it needs; the AI brings its own view, proposes drafts for one piece at a time, challenges gaps, and writes each agreed piece straight into the plan and test plan files, so nothing has to be re-reviewed from the top. Output files are the same as the old chain, so test-driven-development and verify-change work unchanged. Use when the user wants to shape the plan themselves or plan together ('let's plan this together', 'I want to decide the tasks'); when they also want it built right after, pair-development is the entry point and runs this skill as its planning step.
+disable-model-invocation: false
 ---
 
 # Pair Planning
@@ -68,7 +68,7 @@ Ask the user how they see the work: how many tasks, what each one is. Put what t
 
 Before the list is agreed, do the boundary check from `writing-plans` if the work changes anything that already exists: search every repo involved for what reads or writes each changed concept, and look at copies, shared writers, shared storage, third-party limits and existing data in every store. Bring back a short plain list, one line per item, each with your suggestion: "the second reveal endpoint still reads the old key, I'd add it to Task 3", or "the audit export only reads the ID, so no change". The user decides each one. Items that need work go into the task list; the rest are written into the Impact section with their reason.
 
-When the user agrees the list, create the plan file (see "Saving") with the title, Repos and services (when there is more than one), the Impact section (when there is one), and only the task names and goals. Do not fill anything else in yet.
+When the user agrees the list, create the plan file (see "Saving") with the title, Repos and services (when there is more than one), the Impact section (when there is one), and only the task names and goals. Do not fill anything else in yet. Then write `plans/.groundwork-active` naming the plan and the test plan, as `feature-development` describes.
 
 ## Phase 3: One task at a time, plan then tests
 
@@ -115,4 +115,6 @@ These are the same files and formats the old chain produced, so `test-driven-dev
 
 Tell the user where the two files are and give a one-line recap (number of tasks and cases). Ask once whether they are ready to implement. Since they agreed every piece as it was written, this is the single approval gate. Don't ask them to re-read the files.
 
-When they say yes, hand off to `test-driven-development`, which runs task by task with `verify-change` as it does after the old chain. Don't start code before then.
+The user gives that approval the way `writing-test-plan` describes: by running the approve command themselves where the tool has one, otherwise by a clear yes in the conversation. Never write the `Status:` line or run the approve command yourself. If a tool call is blocked, stop and ask the user. Don't work around it.
+
+When they have approved, hand off to `test-driven-development`, which runs task by task with `verify-change` as it does after the old chain. Don't start code before then. When `pair-development` started this skill, go back to it instead: it asks one more question before the first task.
