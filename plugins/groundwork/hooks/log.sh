@@ -11,7 +11,7 @@
 # interrupted, stdout, stderr (success), output (failure: stdout and stderr interleaved, as Claude Code
 # reports them), truncated. Each text field keeps at most GROUNDWORK_LOG_CAP characters (default 64000):
 # the start and the end, with a marker saying how much was cut from the middle.
-# Dependency: jq. Without it this hook does nothing (guard.sh then blocks every edit anyway).
+# Dependency: jq. Without it this hook does nothing.
 
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -80,7 +80,7 @@ The Scenario is the user's story when they have one: ask "can you give me one re
 
 When the user agrees the task, write it into the plan file, and update the Database changes and Impact sections if it created or used something there.
 
-**3b. That task's test cases, straight away.** Don't leave tests for the end. Ask the user which cases they want for this task, add the ones `writing-test-plan` says are missing (including the cases that come from the Approach and from boundaries), and say why each one matters in one line. Save each case to the test plan file once agreed.
+**3b. That task's test cases, straight away.** Don't leave tests for the end. Ask the user which cases they want for this task, add the ones `writing-test-plan` says are missing (including the cases that come from the Approach and from boundaries), and say why each one matters in one line. Save each case to the test plan file once agreed. When the task changes existing logic, also find the existing tests it changes and agree each one's old and new workflow with the user, as `writing-test-plan` describes under "Existing tests that change".
 
 Then move to the next task. Don't ask permission between tasks beyond "next task?" if the user hasn't already said what it is.
 
@@ -96,6 +96,7 @@ Then do one consistency check yourself and report only problems:
 - every Impact row has a task or a reason, and no repo is left `[not searched]` without the user knowing
 - every copy, shared writer, shared store, batch and external effect named in a Rule or the Impact section has its case from `writing-test-plan`
 - every core flow that crosses services has a case that runs it end to end, and How to run and observe says how each service runs for real
+- every task that changes existing logic lists the existing tests it changes, with old and new workflow, or says it found none
 - every term in the plan is in the Glossary
 
 ## Saving
@@ -115,6 +116,4 @@ These are the same files and formats the old chain produced, so `test-driven-dev
 
 Tell the user where the two files are and give a one-line recap (number of tasks and cases). Ask once whether they are ready to implement. Since they agreed every piece as it was written, this is the single approval gate. Don't ask them to re-read the files.
 
-The user gives that approval the way `writing-test-plan` describes: by running the approve command themselves where the tool has one, otherwise by a clear yes in the conversation. Never write the `Status:` line or run the approve command yourself. If a tool call is blocked, stop and ask the user. Don't work around it.
-
-When they have approved, hand off to `test-driven-development`, which runs task by task with `verify-change` as it does after the old chain. Don't start code before then. When `pair-development` started this skill, go back to it instead: it asks one more question before the first task.
+When they say yes, hand off to `test-driven-development`, which runs task by task with `verify-change` as it does after the old chain. Don't start code before then. When `pair-development` started this skill, go back to it instead: it asks one more question before the first task.

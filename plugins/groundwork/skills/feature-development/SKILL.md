@@ -39,7 +39,7 @@ plan: plans/<YYYY-MM-DD-HHmm>-<slug>.md
 test-plan: plans/<YYYY-MM-DD-HHmm>-<slug>-test-plan.md
 ```
 
-The test plan doesn't need to exist yet; use the name `writing-test-plan` will give it. Some tools use this file to hold the approval gates in place while the chain runs (see the README). If the file already exists and names other work, ask the user before replacing it. It is deleted when the chain finishes (see `test-driven-development`). If a tool call is ever blocked, stop and tell the user what you were doing. Don't look for another way to do it.
+The test plan doesn't need to exist yet; use the name `writing-test-plan` will give it. Some tools use this file to know a groundwork chain is running, and while it exists they record every command and its output so `verify-change` can cite it as evidence (see the README). If the file already exists and names other work, ask the user before replacing it. It is deleted when the chain finishes (see `test-driven-development`). If a tool call is ever blocked, stop and tell the user what you were doing. Don't look for another way to do it.
 
 ## As the kit grows
 

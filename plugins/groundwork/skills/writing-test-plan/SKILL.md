@@ -69,6 +69,23 @@ Result: ...
 **Workflow:**
 1. ...
 Result: ...
+
+### Existing tests that change
+
+#### 2.C1 <existing test's name>
+**Test:** <file path> — "<test name as it appears in the code>"
+
+**Why:** <which rule or goal of Task 2 changes this behavior>
+
+**Old workflow:**
+1. <setup or action the test does today>
+2. ...
+3. Result: <what the test expects today>
+
+**New workflow:**
+1. <setup or action after the change, same as old where it doesn't change>
+2. ...
+3. Result: <what the test must expect after the change>
 ```
 
 **Formatting:** put a blank line between every field (`**Type:**`, `**Covers:**`, `**Workflow:**`, ...) and before/after each list or table. Markdown joins consecutive lines into one paragraph, so fields written on adjacent lines render run together on one line.
@@ -118,6 +135,18 @@ Bugs that pass every per-task test usually sit at a boundary: between this code 
 - **Batches:** one bad item is refused, and the others still succeed, each with its own result.
 - **Existing data:** data stored before the change, in each store the plan's Impact lists, can still be reached (or has been moved) afterwards.
 - **A core flow that crosses services:** at least one case that goes through the whole flow from the first service to the last, so the flow is proven end to end and not only piece by piece.
+
+### Existing tests that change
+
+When a task changes logic that already exists, some tests already in the codebase will stop being right. Changing them silently is how a test gets bent to fit new code instead of checking it, and the reviewer never sees that an expected result moved. So for every task that changes existing behavior, find those tests and write them down before any code exists:
+
+- **Find them.** Search the project's tests for the behavior the task changes: the function, endpoint, rule or message it touches, and the plan's Impact rows for this task. Read each hit and decide whether its expected result changes. A test whose steps or result stay valid isn't listed.
+- **One entry per test**, under the task's `### Existing tests that change` heading, numbered `<task number>.C<n>` (`2.C1`, `2.C2`) so they never clash with the task's own case IDs.
+- **Old workflow and new workflow, both in full.** Write the old one as the test runs today and the new one as it must run after the change, in the same step format as a test case and each ending in `Result:`. Keep steps that don't change identical in both, so the difference is easy to spot. If only the result changes, the steps are still written in both.
+- **Why** names the task's rule or goal that makes the old expectation wrong.
+- **A test that should be deleted**, because the behavior it guards is gone, gets an entry too: its old workflow, `**New workflow:** removed`, and why.
+
+If no existing test changes, leave the heading out. If you couldn't search the tests (no access, too large), say so in the task instead of leaving the heading out, so the reviewer knows it wasn't checked.
 
 ### Keeping the list short: merge by shared scenario
 
@@ -188,5 +217,3 @@ So a plan at `plans/2026-08-26-1430-add-payment-retry.md` produces `plans/2026-0
 ## After saving
 
 Tell the user where the test plan was saved, and give a short recap — how many test cases per task is usually enough, not the full file again. Then stop. Don't start writing actual test code or implementation until the user has reviewed the test plan; they may spot a missing case or disagree with an expected result, and that's much cheaper to fix here than after tests are already written against it.
-
-**Only the user approves the test plan.** Where the tool has groundwork's approve command (see the README), the user approves by running it themselves: it writes the `Status: approved` line and records the approval. Where the tool has no such gate, a clear approval from the user in the conversation counts. Never write the `Status:` line or run the approve command yourself. Once approved, don't edit the test plan or the plan; a change goes through `course-correct`. If a tool call is blocked, stop and tell the user what you were doing. Don't look for another way around it.

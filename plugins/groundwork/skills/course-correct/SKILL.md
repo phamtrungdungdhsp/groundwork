@@ -92,7 +92,7 @@ Tell the user where it was saved, with a short recap. Then **stop and wait for a
 
 ## Step 5 — Write the correction test plan, then stop
 
-Once the plan is approved, follow `writing-test-plan` for the structure, the case format, and the rules on merging cases and on cases that come from the Approach, but cover only the correction's tasks. Use the same timestamp and slug as the correction plan:
+Once the plan is approved, follow `writing-test-plan` for the structure, the case format, the rules on merging cases and on cases that come from the Approach, and its `Existing tests that change` entries (old and new workflow for every existing test the correction changes), but cover only the correction's tasks. Use the same timestamp and slug as the correction plan:
 
 ```
 plans/<YYYY-MM-DD-HHmm>-<slug>-test-plan.md
@@ -125,7 +125,7 @@ Original IDs that stay valid but sit close to the change, so they get checked ag
 
 Leave out `Removed or replaced` and `Still must hold` when they have nothing in them. Don't edit the original test plan, and don't reuse or renumber an original ID.
 
-Then **stop and wait for approval**, as `writing-test-plan` does. The user approves it the way `writing-test-plan` describes, by running the approve command where the tool has one, otherwise by a clear approval in the conversation. Never write the `Status:` line or run the approve command yourself. If a tool call is blocked, stop and ask the user. Don't work around it.
+Then **stop and wait for approval**, as `writing-test-plan` does. If a tool call is blocked, stop and ask the user. Don't work around it.
 
 ## Step 6 — Build and verify, on its own
 

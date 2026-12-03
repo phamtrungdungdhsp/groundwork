@@ -1,5 +1,5 @@
 {
-  "description": "groundwork (Claude Code only): while plans/.groundwork-active exists, block code changes until the user approves the test plan, block self-approval, freeze the approved plan and test plan, record every Bash command and its output in plans/.groundwork-log/, and check that every pass in the verification file cites that log.",
+  "description": "groundwork (Claude Code only): while plans/.groundwork-active exists, record every Bash command and its output in plans/.groundwork-log/ and check that every pass in the verification file cites that log; at all times, block changes to that log.",
   "hooks": {
     "PreToolUse": [
       {

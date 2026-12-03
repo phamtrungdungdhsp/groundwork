@@ -21,7 +21,7 @@ Do `feature-development`'s Step 1 as written: check `plans/` for related work (m
 
 Run `pair-planning`. It replaces `discovery` → `writing-plans` → `writing-test-plan`, writes the plan and test plan piece by piece, and writes `plans/.groundwork-active` once the task list is agreed, as it describes.
 
-Its single approval gate applies: the user approves the test plan themselves, by running the approve command where the tool has one, otherwise by a clear yes in the conversation. Never write the `Status:` line or run the approve command yourself. Don't start any code before the approval.
+Its single approval gate applies: the user approves the plan and test plan with a clear yes in the conversation. Don't start any code before the approval.
 
 ## Step 3 — One question before the first task
 

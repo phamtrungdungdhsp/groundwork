@@ -59,6 +59,8 @@ A fake that is kinder than the real thing hides exactly the bugs these tests exi
 - **Reuse before you write.** If the project already has a fake or an in-memory version for this dependency, use it and fix it if it's wrong, rather than writing a looser one inline.
 - **A fake can't prove a core flow.** If a fake decides the outcome of a flow the feature can't do without (whether the request is allowed, whether data is found), the flow is not done until it has run against the real services. `verify-change` does that run; note in the test which fake it relies on so the gap stays visible.
 
+**Existing tests that change.** A task's `Existing tests that change` entries (`2.C1`, ...) are the only existing tests you may change for that task. Update each one so it does what its New workflow says, keep it where it is, and add the entry ID in a comment above it; delete the ones marked removed. These count in the cross-check too: every entry is done, and no other existing test was edited. If another existing test turns out to need changing, stop and ask the user rather than editing it. When they agree, its entry (old workflow, new workflow, why) goes into the test plan before the test changes.
+
 When the test plan comes from `course-correct`, its `Removed or replaced` table lists original IDs whose tests must be deleted or replaced, so don't leave a test guarding behavior the correction dropped. Tests for IDs in `Still must hold` stay as they are and must stay green.
 
 ## Step 4 — Confirm red
@@ -68,6 +70,7 @@ Run the tests you just wrote, before any implementation exists. Every one of the
 - A failure because the behavior doesn't exist yet (an assertion failed, or the code under test doesn't exist) is a correct red. Good.
 - A failure because of a typo, import error, or broken test setup is not a meaningful red — fix the test itself first.
 - A failure somewhere other than the behavior being asserted is not a meaningful red either: an error thrown during setup, a fake that refuses a call the real path would never make, a request that could never succeed against the real service. Read the failure and make sure it fails at the assertion the `Result:` describes.
+- A changed existing test (`2.C1`) should fail too, because the code still does the old workflow. If it passes, it isn't checking what changed: look again before writing code.
 - If a test unexpectedly **passes** with no implementation, stop before writing any code. Either the behavior already exists somewhere (this task may be redundant — check with the user) or the test isn't actually exercising the thing it claims to — a false positive that would give false confidence later.
 
 ## Step 5 — Implement, minimally, in the right place
@@ -106,7 +109,7 @@ The opposite mistake is just as common: an effect outside the database that can'
 
 ## Step 6 — Confirm green
 
-Run the tests again. The task's tests should now all pass. If a test outside this task's scope starts failing, stop and look into it before continuing — that's a regression, not something to work around.
+Run the tests again. The task's tests should now all pass. If a test outside this task's scope starts failing, stop and look into it before continuing — that's a regression, not something to work around. Don't change its expected result to make it pass: if the new behavior really does make it wrong, it needs an entry in `Existing tests that change`, which means asking the user first.
 
 If the task's own tests are still failing, don't just keep patching and re-running on a hunch — read the failure and diagnose why before changing anything else. Give yourself at most 2-3 diagnosed attempts at a fix. If it's still red after that, stop and report to the user what's failing and what you've ruled out, rather than continuing to guess — repeated blind attempts are a sign the implementation approach or the test itself needs a second pair of eyes, not more iterations.
 

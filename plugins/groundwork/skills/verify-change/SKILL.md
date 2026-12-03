@@ -48,6 +48,8 @@ The verifying agent writes its results to the verification file and reports back
 
 Go through the task's test-plan IDs one at a time, including the cases that come from the plan's Approach (duplicate delivery, dependency down, restart). For a case with a variation table, check every row.
 
+When the task has `Existing tests that change` entries (`2.C1`, ...), verify each one like a case: carry out its New workflow through the real interface and check its `Result:`. Then carry out its Old workflow and confirm the old result no longer happens; a system that still does both, or still does the old one, fails the entry. For an entry marked removed, confirm the old behavior is gone. Also check that the test in the code now matches the New workflow (it's the one place you read test code), and fail the entry if it was changed to something else.
+
 When the test plan comes from `course-correct`, skip the IDs under `Removed or replaced`. After the correction's own cases, re-check the original IDs under `Still must hold` the same way, using the original test plan for their steps, and record them in the same file.
 
 For each case, record:

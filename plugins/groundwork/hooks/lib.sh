@@ -2,19 +2,7 @@
 # Plain bash, compatible with bash 3.2 (macOS). No dependencies besides coreutils.
 
 GW_MARKER_NAME=".groundwork-active"
-GW_APPROVED_NAME=".groundwork-approved"
 GW_LOG_NAME=".groundwork-log"
-
-# gw_sha256 FILE -> prints the hex sha256 of FILE, or nothing if it can't.
-gw_sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" 2>/dev/null | awk '{print $1}'
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
-  elif command -v openssl >/dev/null 2>&1; then
-    openssl dgst -sha256 "$1" 2>/dev/null | awk '{print $NF}'
-  fi
-}
 
 # gw_norm PATH -> lexically normalized absolute path (resolves . and .., no symlinks).
 gw_norm() {
