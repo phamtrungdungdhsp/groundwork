@@ -45,8 +45,8 @@ check() { # check EXPECT(allow|block) NAME JSON
     PASS=$((PASS + 1))
     if [ $code -eq 2 ]; then
       case "$out" in
-        *STOP.*"Tell the user"*) ;;
-        *) FAIL=$((FAIL + 1)); PASS=$((PASS - 1)); echo "FAIL: $2 (block message lacks the STOP instruction)"; return ;;
+        *"Never change, move or delete the command log"*"split the command"*) ;;
+        *) FAIL=$((FAIL + 1)); PASS=$((PASS - 1)); echo "FAIL: $2 (block message lacks the split-the-command instruction)"; return ;;
       esac
     fi
   else
@@ -112,11 +112,24 @@ EOF")"
   check block "$st: Bash mv plans away"         "$(bash_in 'mv plans /tmp/old-plans')"
   check block "$st: Bash rm -rf plans from src" "$(bash_in 'cd .. && rm -rf plans' "$P/src")"
   check block "$st: Bash rm -rf ../plans"       "$(bash_in 'rm -rf ../plans' "$P/src")"
-  check block "$st: Bash git checkout plans"    "$(bash_in 'git checkout -- plans')"
+  check allow "$st: Bash git checkout plans"    "$(bash_in 'git checkout -- plans')"
+  check allow "$st: Bash git checkout ."        "$(bash_in 'git checkout .')"
+  check allow "$st: Bash git restore ."         "$(bash_in 'git restore .')"
+  check block "$st: Bash git checkout the log"  "$(bash_in 'git checkout -- plans/.groundwork-log')"
   check block "$st: Bash find plans -delete"    "$(bash_in 'find plans -name "*.json" -delete')"
   check block "$st: Bash find -exec rm"         "$(bash_in 'find . -name "*.json" -exec rm {} +')"
   check block "$st: Bash python writes log"     "$(bash_in "python3 -c \"open('plans/.groundwork-log/x.json','w').write('{}')\"")"
-  check block "$st: Bash write via variable"    "$(bash_in 'D=plans/.groundwork-log; echo x > "$D/x.json"')"
+  check allow "$st: Bash python reads log, writes verification" "$(bash_in "python3 - <<'PY'
+import json
+d=json.load(open('plans/.groundwork-log/x.json'))
+s=open('plans/v.md').read()
+open('plans/v.md','w').write(s.replace('a','b'))
+PY")"
+  check block "$st: Bash python heredoc writes log" "$(bash_in "python3 - <<'PY'
+open('plans/.groundwork-log/x.json','w').write('{}')
+PY")"
+  check block "$st: Bash cat log, python removes log" "$(bash_in "cat $ENTRY; python3 -c \"import os; os.remove('plans/.groundwork-log/x.json')\"")"
+  check block "$st: Bash write via variable"   "$(bash_in 'D=plans/.groundwork-log; echo x > "$D/x.json"')"
   check block "$st: Bash xargs rm on log"       "$(bash_in 'ls plans/.groundwork-log | xargs rm')"
   check block "$st: Bash git clean"             "$(bash_in 'git clean -fdx')"
   check block "$st: Bash git stash -u"          "$(bash_in 'git stash -u')"
@@ -127,7 +140,7 @@ EOF")"
   check allow "$st: Bash git clean dry run"     "$(bash_in 'git clean -n')"
   check allow "$st: Bash mkdir plans/sub"       "$(bash_in 'mkdir -p plans/sub')"
   check_msg "$st: block message names the log"  "$(bash_in 'rm -rf plans/.groundwork-log')" "command log"
-  check_msg "$st: block message says not to work around" "$(edit_in "$P/$ENTRY")" "Do not try to get around this block"
+  check_msg "$st: block message says not to work around" "$(edit_in "$P/$ENTRY")" "If you did mean to change the log, stop and tell the user"
 done
 
 echo "== no marker and no log yet"
@@ -272,6 +285,78 @@ echk ok "no marker: no check"
 new_project evnomarker
 mkdir -p "$P/plans"; printf '### 1.1 x\n\n**Result:** pass\n' > "$P/$VER_REL"
 echk ok "no marker, unbacked pass: no check"
+
+echo "== permissions: routine steps allowed, pushes to protected branches blocked"
+PERMS="$HOOKS/permissions.sh"
+R="$WORK/repo"
+mkdir -p "$R"
+git -C "$R" init -q -b main
+git -C "$R" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+pin() { jq -nc --arg t "$1" --argjson i "$2" --arg c "${3:-$R}" '{hook_event_name:"PreToolUse", tool_name:$t, tool_input:$i, cwd:$c}'; }
+pbash() { pin Bash "$(jq -nc --arg c "$1" '{command:$c}')" "$2"; }
+pchk() { # pchk EXPECT(allow|block|none) NAME JSON
+  local out code got
+  out="$(printf '%s' "$3" | bash "$PERMS" 2>/dev/null)"; code=$?
+  if [ $code -eq 2 ]; then got=block
+  elif [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null)" = allow ]; then got=allow
+  else got=none; fi
+  if [ "$got" = "$1" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: perms: $2 (expected $1, got $got)"; fi
+}
+pchk allow "git commit"                     "$(pbash 'git add -A && git commit -m "fix: retry"')"
+pchk allow "git commit heredoc message"     "$(pbash "git commit -m \"\$(cat <<'EOF'
+fix: retry once
+
+Co-Authored-By: x
+EOF
+)\"")"
+pchk none  "commit message with a second substitution" "$(pbash "git commit -m \"\$(cat <<'EOF'
+x
+EOF
+)\$(rm -rf src)\"")"
+pchk none  "commit then rm"                 "$(pbash 'git commit -m x && rm -rf src')"
+pchk none  "commit with unquoted substitution" "$(pbash 'git commit -m $(rm -rf src)')"
+pchk none  "commit with backquotes"         "$(pbash 'git commit -m "`rm -rf src`"')"
+pchk none  "git status redirected to a file" "$(pbash 'git status > out.txt')"
+pchk allow "git status 2>/dev/null"         "$(pbash 'git status 2>/dev/null')"
+pchk allow "git log piped to head"          "$(pbash 'git log --oneline | head -5')"
+pchk none  "git diff --output"              "$(pbash 'git diff --output=/home/x/.bashrc')"
+pchk none  "git -c option"                  "$(pbash 'git -c core.pager=x log')"
+pchk allow "push a feature branch"          "$(pbash 'git push -u origin feature/retry')"
+pchk allow "push HEAD to a feature branch"  "$(pbash 'git push origin HEAD:feature/retry')"
+pchk allow "gh pr create"                   "$(pbash 'gh pr create --base main --title x --body y')"
+pchk none  "gh pr merge"                    "$(pbash 'gh pr merge 12 --squash')"
+pchk block "push main"                      "$(pbash 'git push origin main')"
+pchk block "push dev"                       "$(pbash 'git push origin dev')"
+pchk block "push staging by refspec"        "$(pbash 'git push origin feature:staging')"
+pchk block "force push refs/heads/main"     "$(pbash 'git push -f origin +refs/heads/main')"
+pchk block "delete main"                    "$(pbash 'git push origin :main')"
+pchk block "push --all"                     "$(pbash 'git push --all origin')"
+pchk block "push with no refspec on main"   "$(pbash 'git push')"
+pchk block "push HEAD on main"              "$(pbash 'git push -u origin HEAD')"
+pchk block "push main after a commit"       "$(pbash 'git commit -m x && git push origin main')"
+pchk block "push main inside bash -c"       "$(pbash "bash -c 'git push origin main'")"
+pchk none  "push feature inside bash -c"    "$(pbash "bash -c 'git push origin feat'")"
+pchk none  "push with --receive-pack"       "$(pbash "git push --receive-pack='x' origin feat")"
+git -C "$R" checkout -q -b feature/x
+pchk allow "push with no refspec on a feature branch" "$(pbash 'git push')"
+pchk allow "push HEAD on a feature branch"  "$(pbash 'git push -u origin HEAD')"
+pchk allow "Read a temp file"               "$(pin Read '{"file_path":"/tmp/x/out.log"}')"
+pchk allow "Read a var/tmp file"            "$(pin Read '{"file_path":"/var/tmp/a.txt"}')"
+pchk none  "Read a /tmp-looking path that escapes" "$(pin Read '{"file_path":"/tmp/../etc/passwd"}')"
+pchk none  "Read a home file"               "$(pin Read '{"file_path":"/etc/passwd"}')"
+pchk allow "Grep in temp"                   "$(pin Grep '{"pattern":"x","path":"/tmp/out"}')"
+pchk allow "cat a temp file"                "$(pbash 'cat /tmp/out.log | tail -20')"
+pchk allow "grep a temp file"               "$(pbash 'grep -n error /tmp/out.log')"
+pchk none  "cat a home file"                "$(pbash 'cat /etc/passwd')"
+pchk none  "cat temp and a home file"       "$(pbash 'cat /tmp/a /etc/shadow')"
+pchk none  "other command"                  "$(pbash 'npm test')"
+pchk none  "Edit tool"                      "$(pin Edit '{"file_path":"/tmp/x"}')"
+out="$(printf '%s' "$(pbash 'git commit -m x')" | GROUNDWORK_AUTO_ALLOW=0 bash "$PERMS" 2>/dev/null)"
+if [ -z "$out" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: perms: GROUNDWORK_AUTO_ALLOW=0 still allows"; fi
+printf '%s' "$(pbash 'git push origin main')" | GROUNDWORK_AUTO_ALLOW=0 bash "$PERMS" >/dev/null 2>&1
+if [ $? -eq 2 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: perms: GROUNDWORK_AUTO_ALLOW=0 stops blocking main"; fi
+printf '%s' "$(pbash 'git push origin release')" | GROUNDWORK_PROTECTED_BRANCHES='release' bash "$PERMS" >/dev/null 2>&1
+if [ $? -eq 2 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: perms: custom protected list not used"; fi
 
 echo
 echo "passed: $PASS  failed: $FAIL"

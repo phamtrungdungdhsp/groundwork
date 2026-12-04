@@ -1,13 +1,13 @@
 ---
 name: pair-development
-description: "Use this when the user wants to plan a piece of coding work together, as a pair, and then have it built: 'let's plan this together and then build it', 'pair with me on the plan for X', 'I want to decide the tasks myself, then implement'. The same entry point as feature-development (it works out whether the work is new or already in progress in plans/ and resumes from there, and runs test-driven-development with an independent verify-change after every task), except that planning is done with the user through pair-planning instead of discovery, writing-plans and writing-test-plan, and it offers role-play-testing as a final check. Do NOT use when the user wants the plan written for them to review (that's feature-development), only wants to plan without building (that's pair-planning), or for a trivial one-step change."
+description: "Use this when the user wants to plan a piece of coding work together, as a pair, and then have it built: 'let's plan this together and then build it', 'pair with me on the plan for X', 'I want to decide the tasks myself, then implement'. The same entry point as feature-development (it works out whether the work is new or already in progress in plans/ and resumes from there, and runs test-driven-development over every task, then an independent verify-change once at the end), except that planning is done with the user through pair-planning instead of discovery, writing-plans and writing-test-plan, and it offers role-play-testing as a final check. Do NOT use when the user wants the plan written for them to review (that's feature-development), only wants to plan without building (that's pair-planning), or for a trivial one-step change."
 ---
 
 # Pair Development
 
 ## What this is for
 
-`feature-development` runs the whole kit, but its plan and test plan are written by the AI and reviewed afterwards. Some users would rather shape the plan themselves, in conversation, and then have it built without further ceremony. This skill is that flow: `pair-planning` → `test-driven-development` (with `verify-change` after each task) → optionally `role-play-testing`. Everything except the planning step and the final check works exactly as in `feature-development`.
+`feature-development` runs the whole kit, but its plan and test plan are written by the AI and reviewed afterwards. Some users would rather shape the plan themselves, in conversation, and then have it built without further ceremony. This skill is that flow: `pair-planning` → `test-driven-development` (with `verify-change` once at the end of the plan) → optionally `role-play-testing`. Everything except the planning step and the final check works exactly as in `feature-development`.
 
 ## Step 1 — Figure out where this request actually stands
 
@@ -15,7 +15,7 @@ Do `feature-development`'s Step 1 as written: check `plans/` for related work (m
 
 - **Nothing related exists** → new work. Start at `pair-planning`.
 - **A plan exists, but the test plan is missing or doesn't yet cover every task** → planning was interrupted. Continue `pair-planning` from the first piece that isn't written, without reworking what's already agreed.
-- **A complete plan and test plan exist** → resume as `feature-development` says: find the first task that isn't done and verified, confirm it, and continue at Step 3 below (ask Step 3's question first if this work hasn't been asked it yet).
+- **A complete plan and test plan exist** → resume as `feature-development` says: find the first task that isn't done, confirm it, and continue at Step 3 below (ask Step 3's question first if this work hasn't been asked it yet).
 
 ## Step 2 — Plan together
 
@@ -32,9 +32,9 @@ Right after the approval, before the first task starts, ask the user once whethe
 Exactly as in `feature-development`, Step 2, from the moment the test plan is approved:
 
 - Run `test-driven-development` task by task, in the plan's order.
-- After each task, `verify-change` runs in a fresh, independent agent (a separate agent where the tool has one, otherwise a fresh session) that gets only the plan, the test plan, the task to verify and the verification file path, never the diff or the implementer's reasoning. On failures, `test-driven-development` fixes them and a new fresh agent verifies again.
+- When every task is green, `verify-change` runs once for the whole plan, in a fresh, independent agent (a separate agent where the tool has one, otherwise a fresh session) that gets only the plan, the test plan and the verification file path, never the diff or the implementer's reasoning. On failures, `test-driven-development` fixes them and a new fresh agent verifies again.
 - Don't stop between tasks. Stop early only for the reasons `test-driven-development` lists.
-- When every task is done and verified, run the clean-build check `test-driven-development` describes.
+- When the plan is verified, run the clean-build check `test-driven-development` describes.
 
 If the user said yes in Step 3, leave `plans/.groundwork-active` in place when the loop ends; Step 5 deletes it. If they said no, `test-driven-development` deletes it as usual.
 

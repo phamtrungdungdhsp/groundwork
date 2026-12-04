@@ -16,12 +16,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-SEP=$'\x1f'   # separates simple commands in the token stream
-OP=$'\x1d'    # prefixes redirection operators in the token stream
 
 block() {
   printf 'groundwork blocked this tool call: %s\n\n%s\n\n%s\n' "$1" \
-    "STOP. Do not try to get around this block: no changing, moving or deleting the command log through Bash or another tool. Tell the user what you were about to do and that groundwork blocked it, then wait for their answer." \
+    "Never change, move or delete the command log, through Bash or another tool. If you only meant to read the log, or to write a file somewhere else, that is fine: split the command so no single command both names the log and writes files (read the log with the Read tool or cat, then write in a separate command), and carry on. If you did mean to change the log, stop and tell the user." \
     "plans/$GW_LOG_NAME/ is the command log groundwork records after each Bash command; it is what makes a pass in the verification file count. Only groundwork's hook writes it. Read it if you need to, but never change it." >&2
   exit 2
 }
@@ -79,96 +77,9 @@ TARGETS=()      # KIND+absolute path (maybe a glob) the command writes (F) or de
 UNKNOWN=""      # non-empty: the command writes somewhere we cannot work out
 WIPE=""         # non-empty: a git command that deletes untracked or ignored files (the log is one)
 HD_BODY=""      # heredoc bodies seen (for interpreters fed through stdin)
+INLINE=""       # inline interpreter code that writes files (perl -e, python -c, a heredoc, ...)
 ACWD="$CWD"     # working directory as cd commands in the command change it
 
-# Tokenize $1 into TOKS: words, OP-prefixed redirection operators, and SEP between simple commands.
-gw_tokenize() {
-  local s="$1" n=${#1} i=0 c nx nn w="" inw=0 q="" d
-  local -a hd
-  hd=()
-  TOKS=()
-  _flush() { if [ $inw = 1 ]; then TOKS+=("$w"); fi; w=""; inw=0; }
-  _skip_heredocs() {
-    local pos=$((i + 1)) rest line t dl
-    for dl in "${hd[@]}"; do
-      while [ $pos -lt $n ]; do
-        rest="${s:$pos}"
-        line="${rest%%$'\n'*}"
-        if [ "$line" = "$rest" ]; then pos=$n; else pos=$((pos + ${#line} + 1)); fi
-        t="${line%$'\r'}"; t="${t#"${t%%[! $'\t']*}"}"
-        [ "$t" = "$dl" ] && break
-        HD_BODY="$HD_BODY$line"$'\n'
-      done
-    done
-    hd=()
-    i=$((pos - 1))
-  }
-  while [ $i -lt $n ]; do
-    c="${s:$i:1}"
-    if [ -n "$q" ]; then
-      if [ "$q" = "'" ]; then
-        if [ "$c" = "'" ]; then q=""; else w="$w$c"; fi
-      elif [ "$c" = '\' ]; then i=$((i + 1)); w="$w${s:$i:1}"
-      elif [ "$c" = '"' ]; then q=""
-      else w="$w$c"; fi
-      i=$((i + 1)); continue
-    fi
-    nx="${s:$((i + 1)):1}"
-    case "$c" in
-      '\') i=$((i + 1)); if [ "$nx" != $'\n' ]; then w="$w$nx"; inw=1; fi ;;
-      "'"|'"') q="$c"; inw=1 ;;
-      ' '|$'\t'|$'\r') _flush ;;
-      $'\n') _flush; TOKS+=("$SEP"); [ ${#hd[@]} -gt 0 ] && _skip_heredocs ;;
-      ';'|'|'|'('|')'|'`') _flush; TOKS+=("$SEP") ;;
-      '&')
-        if [ "$nx" = ">" ]; then
-          _flush; i=$((i + 1))
-          if [ "${s:$((i + 1)):1}" = ">" ]; then i=$((i + 1)); TOKS+=("$OP&>>"); else TOKS+=("$OP&>"); fi
-        else _flush; TOKS+=("$SEP"); fi ;;
-      '>')
-        if [ $inw = 1 ] && [[ $w =~ ^[0-9]+$ ]]; then w=""; inw=0; else _flush; fi
-        case "$nx" in
-          '>') i=$((i + 1)); TOKS+=("$OP>>") ;;
-          '|') i=$((i + 1)); TOKS+=("$OP>") ;;
-          '&') i=$((i + 1)); TOKS+=("$OP>&") ;;
-          '(') TOKS+=("$SEP") ;;
-          *) TOKS+=("$OP>") ;;
-        esac ;;
-      '<')
-        if [ $inw = 1 ] && [[ $w =~ ^[0-9]+$ ]]; then w=""; inw=0; else _flush; fi
-        nn="${s:$((i + 2)):1}"
-        if [ "$nx" = "<" ] && [ "$nn" = "<" ]; then
-          i=$((i + 2)); TOKS+=("$OP<")
-        elif [ "$nx" = "<" ]; then
-          i=$((i + 2))
-          [ "${s:$i:1}" = "-" ] && i=$((i + 1))
-          while [ $i -lt $n ] && { [ "${s:$i:1}" = " " ] || [ "${s:$i:1}" = $'\t' ]; }; do i=$((i + 1)); done
-          d=""
-          while [ $i -lt $n ]; do
-            c="${s:$i:1}"
-            case "$c" in
-              ' '|$'\t'|$'\n'|';'|'|'|'&'|'<'|'>'|'('|')') break ;;
-              "'"|'"'|'\') ;;
-              *) d="$d$c" ;;
-            esac
-            i=$((i + 1))
-          done
-          hd+=("$d"); TOKS+=("$OP<<")
-          continue
-        elif [ "$nx" = "(" ]; then TOKS+=("$SEP")
-        elif [ "$nx" = "&" ]; then i=$((i + 1))
-        else TOKS+=("$OP<"); fi ;;
-      '#')
-        if [ $inw = 0 ]; then
-          while [ $((i + 1)) -lt $n ] && [ "${s:$((i + 1)):1}" != $'\n' ]; do i=$((i + 1)); done
-        else w="$w#"; fi ;;
-      '$') if [ "$nx" != "(" ]; then w="$w$c"; inw=1; fi ;;
-      *) w="$w$c"; inw=1 ;;
-    esac
-    i=$((i + 1))
-  done
-  _flush
-}
 
 # add_target KIND PATH. KIND F: the file itself is written. KIND D: the path and everything under it
 # may be deleted or replaced (rm, mv source, git checkout/restore).
@@ -342,7 +253,7 @@ gw_simple() {
       if [ $inplace = 1 ]; then
         for x in "${pos[@]}"; do add_target F "$x"; done
       elif [ -n "$code" ] && printf '%s' "$code" | grep -qE "$WRITE_RE"; then
-        UNKNOWN="inline perl code that writes files"
+        INLINE="$INLINE"$'\n'"$code"
       fi ;;
     python|python2|python3|python3.*|node|nodejs|ruby|php|bun|deno)
       local script=0
@@ -356,7 +267,7 @@ gw_simple() {
       done
       [ $script = 0 ] && code="$HD_BODY"
       if [ -n "$code" ] && printf '%s' "$code" | grep -qE "$WRITE_RE"; then
-        UNKNOWN="inline $name code that writes files"
+        INLINE="$INLINE"$'\n'"$code"
       fi ;;
     git)
       while [ $# -gt 0 ]; do
@@ -384,7 +295,8 @@ gw_simple() {
             pos+=("$1"); shift
           done
           if [ "$sub" = checkout ] && [ $newbranch = 1 ] && [ ${#pos[@]} -eq 0 ]; then return 0; fi
-          for x in "${pos[@]}"; do add_target D "$x"; done ;;
+          # these touch tracked files only, and the log is untracked: block only paths inside the log
+          for x in "${pos[@]}"; do add_target F "$x"; done ;;
         switch)
           case " $* " in *" -c "*|*" -C "*|*" --create "*) ;; *) UNKNOWN="git switch" ;; esac ;;
         stash)
@@ -427,8 +339,15 @@ gw_analyze "$CMD" "$CWD"
 if [ ${#LOGDIRS[@]} -gt 0 ] && [ -n "$WIPE" ]; then
   block "$WIPE can delete plans/$GW_LOG_NAME, the command log."
 fi
+# A command that names the log and writes in a way the parser cannot follow (a variable path, xargs,
+# git reset/stash/apply, ...) is blocked. Inline interpreter code is blocked only when one line both
+# names the log and writes, so code that reads the log and writes another file (a verification file) runs.
 case "$CMD" in
-  *"$GW_LOG_NAME"*) [ -n "$UNKNOWN" ] && block "this command refers to plans/$GW_LOG_NAME and can change files in a way groundwork cannot check ($UNKNOWN)." ;;
+  *"$GW_LOG_NAME"*)
+    [ -n "$UNKNOWN" ] && block "this command refers to plans/$GW_LOG_NAME and can change files in a way groundwork cannot check ($UNKNOWN)."
+    if [ -n "$INLINE" ] && printf '%s\n' "$INLINE" | grep -F "$GW_LOG_NAME" | grep -qE "$WRITE_RE"; then
+      block "this command has inline code that names plans/$GW_LOG_NAME and writes files on the same line."
+    fi ;;
 esac
 for KT in "${TARGETS[@]}"; do
   K="${KT:0:1}"; T="${KT:1}"

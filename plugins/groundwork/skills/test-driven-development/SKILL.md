@@ -119,23 +119,25 @@ With tests green, clean up naming, duplication, or structure as needed. Re-run t
 
 If a refactor step turns a test red, don't iterate on it trying to force it back to green — revert that specific change immediately, since you know it was working before. Only re-attempt the refactor once you understand why it broke the test; if it's not obvious why, leave the code as it was and move on rather than looping on it.
 
-## Between tasks
+## Between tasks, and verifying at the end
 
-After a task goes green (and any refactor is done), run `verify-change` for that task in a fresh agent: a separate agent (subagent) where the tool has one, otherwise a fresh session. Give it only the plan, the test plan (with its "How to run and observe"), which task to verify, and the path of the verification file. Don't give it the diff, your reasoning or a summary of what you built. It checks the finished work independently against the test plan, through the real system, saves the evidence and reports back.
+Once the test plan is approved, keep going on your own: when a task is green (and any refactor is done), move straight to the next task without waiting for the user. Don't verify after each task; the tests you wrote are the check between tasks.
 
-If it reports failures, fix them here (the same 2-3 diagnosed attempts as in Step 6), then start a new fresh agent to verify the task again. Never verify your own work in place of that agent.
+When every task in the plan is green, run `verify-change` once, for the whole plan, in a fresh agent: a separate agent (subagent) where the tool has one, otherwise a fresh session. Give it only the plan, the test plan (with its "How to run and observe") and the path of the verification file. Don't give it the diff, your reasoning or a summary of what you built. It starts the real system once, checks every task's cases independently against the test plan, saves the evidence and reports back.
 
-Once the test plan is approved, keep going on your own: if verification passes, move straight to the next task without waiting for the user. Stop and report only when:
+If it reports failures, fix them here (the same 2-3 diagnosed attempts as in Step 6), run the full test suite, then start a new fresh agent to verify again. Never verify your own work in place of that agent.
+
+Stop and report only when:
 
 - verification still fails after the 2-3 diagnosed attempts,
 - the test plan looks wrong, or its "How to run and observe" doesn't work (don't edit it yourself),
 - the Approach can't be followed, or a decision the plan flagged needs the user,
 - a tool call was blocked (don't look for another way to do it),
-- or every task is done and verified.
+- or every task is done and the plan is verified.
 
 ## Before calling it ready for a pull request
 
-When every task is done and verified, check the work installs and builds from a clean checkout (a fresh worktree or clone of the branch, in every repo the work touched): no dependency pointing at a local path or tarball, no version that hasn't been published, no generated file that the build needs but isn't committed. Report anything that fails. Don't say it's ready for a pull request until this passes.
+When every task is done and the plan is verified, check the work installs and builds from a clean checkout (a fresh worktree or clone of the branch, in every repo the work touched): no dependency pointing at a local path or tarball, no version that hasn't been published, no generated file that the build needs but isn't committed. Report anything that fails. Don't say it's ready for a pull request until this passes.
 
 At the end, point the user to the verification file as the thing to review, and list any core flow that `verify-change` could only mark not verified.
 
