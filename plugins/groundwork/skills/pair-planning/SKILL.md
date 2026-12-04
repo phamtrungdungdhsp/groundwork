@@ -116,4 +116,4 @@ These are the same files and formats the old chain produced, so `test-driven-dev
 
 Tell the user where the two files are and give a one-line recap (number of tasks and cases). Ask once whether they are ready to implement. Since they agreed every piece as it was written, this is the single approval gate. Don't ask them to re-read the files.
 
-When they say yes, hand off to `test-driven-development`, which runs task by task with `verify-change` as it does after the old chain. Don't start code before then. When `pair-development` started this skill, go back to it instead: it asks one more question before the first task.
+When they say yes, hand off to `test-driven-development`, which runs task by task and then `verify-change` once at the end, as it does after the old chain. Don't start code before then. When `pair-development` started this skill, go back to it instead: it asks one more question before the first task.

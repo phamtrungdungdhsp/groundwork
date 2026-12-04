@@ -59,3 +59,95 @@ gw_field() {
     index(line, k ":") == 1 { v=substr(line, length(k) + 2); gsub(/^[ \t]+|[ \t]+$/, "", v); print v; exit }
   ' "$1"
 }
+
+SEP=$'\x1f'   # separates simple commands in the token stream
+OP=$'\x1d'    # prefixes redirection operators in the token stream
+
+# Tokenize $1 into TOKS (needs HD_BODY set by the caller; heredoc bodies are appended to it): words, OP-prefixed redirection operators, and SEP between simple commands.
+gw_tokenize() {
+  local s="$1" n=${#1} i=0 c nx nn w="" inw=0 q="" d
+  local -a hd
+  hd=()
+  TOKS=()
+  _flush() { if [ $inw = 1 ]; then TOKS+=("$w"); fi; w=""; inw=0; }
+  _skip_heredocs() {
+    local pos=$((i + 1)) rest line t dl
+    for dl in "${hd[@]}"; do
+      while [ $pos -lt $n ]; do
+        rest="${s:$pos}"
+        line="${rest%%$'\n'*}"
+        if [ "$line" = "$rest" ]; then pos=$n; else pos=$((pos + ${#line} + 1)); fi
+        t="${line%$'\r'}"; t="${t#"${t%%[! $'\t']*}"}"
+        [ "$t" = "$dl" ] && break
+        HD_BODY="$HD_BODY$line"$'\n'
+      done
+    done
+    hd=()
+    i=$((pos - 1))
+  }
+  while [ $i -lt $n ]; do
+    c="${s:$i:1}"
+    if [ -n "$q" ]; then
+      if [ "$q" = "'" ]; then
+        if [ "$c" = "'" ]; then q=""; else w="$w$c"; fi
+      elif [ "$c" = '\' ]; then i=$((i + 1)); w="$w${s:$i:1}"
+      elif [ "$c" = '"' ]; then q=""
+      else w="$w$c"; fi
+      i=$((i + 1)); continue
+    fi
+    nx="${s:$((i + 1)):1}"
+    case "$c" in
+      '\') i=$((i + 1)); if [ "$nx" != $'\n' ]; then w="$w$nx"; inw=1; fi ;;
+      "'"|'"') q="$c"; inw=1 ;;
+      ' '|$'\t'|$'\r') _flush ;;
+      $'\n') _flush; TOKS+=("$SEP"); [ ${#hd[@]} -gt 0 ] && _skip_heredocs ;;
+      ';'|'|'|'('|')'|'`') _flush; TOKS+=("$SEP") ;;
+      '&')
+        if [ "$nx" = ">" ]; then
+          _flush; i=$((i + 1))
+          if [ "${s:$((i + 1)):1}" = ">" ]; then i=$((i + 1)); TOKS+=("$OP&>>"); else TOKS+=("$OP&>"); fi
+        else _flush; TOKS+=("$SEP"); fi ;;
+      '>')
+        if [ $inw = 1 ] && [[ $w =~ ^[0-9]+$ ]]; then w=""; inw=0; else _flush; fi
+        case "$nx" in
+          '>') i=$((i + 1)); TOKS+=("$OP>>") ;;
+          '|') i=$((i + 1)); TOKS+=("$OP>") ;;
+          '&') i=$((i + 1)); TOKS+=("$OP>&") ;;
+          '(') TOKS+=("$SEP") ;;
+          *) TOKS+=("$OP>") ;;
+        esac ;;
+      '<')
+        if [ $inw = 1 ] && [[ $w =~ ^[0-9]+$ ]]; then w=""; inw=0; else _flush; fi
+        nn="${s:$((i + 2)):1}"
+        if [ "$nx" = "<" ] && [ "$nn" = "<" ]; then
+          i=$((i + 2)); TOKS+=("$OP<")
+        elif [ "$nx" = "<" ]; then
+          i=$((i + 2))
+          [ "${s:$i:1}" = "-" ] && i=$((i + 1))
+          while [ $i -lt $n ] && { [ "${s:$i:1}" = " " ] || [ "${s:$i:1}" = $'\t' ]; }; do i=$((i + 1)); done
+          d=""
+          while [ $i -lt $n ]; do
+            c="${s:$i:1}"
+            case "$c" in
+              ' '|$'\t'|$'\n'|';'|'|'|'&'|'<'|'>'|'('|')') break ;;
+              "'"|'"'|'\') ;;
+              *) d="$d$c" ;;
+            esac
+            i=$((i + 1))
+          done
+          hd+=("$d"); TOKS+=("$OP<<")
+          continue
+        elif [ "$nx" = "(" ]; then TOKS+=("$SEP")
+        elif [ "$nx" = "&" ]; then i=$((i + 1))
+        else TOKS+=("$OP<"); fi ;;
+      '#')
+        if [ $inw = 0 ]; then
+          while [ $((i + 1)) -lt $n ] && [ "${s:$((i + 1)):1}" != $'\n' ]; do i=$((i + 1)); done
+        else w="$w#"; fi ;;
+      '$') if [ "$nx" != "(" ]; then w="$w$c"; inw=1; fi ;;
+      *) w="$w$c"; inw=1 ;;
+    esac
+    i=$((i + 1))
+  done
+  _flush
+}

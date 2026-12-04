@@ -1,5 +1,5 @@
 {
-  "description": "groundwork (Claude Code only): while plans/.groundwork-active exists, record every Bash command and its output in plans/.groundwork-log/ and check that every pass in the verification file cites that log; at all times, block changes to that log.",
+  "description": "groundwork (Claude Code only): while plans/.groundwork-active exists, record every Bash command and its output in plans/.groundwork-log/ and check that every pass in the verification file cites that log; at all times, block changes to that log; allow routine commits, pushes to feature branches, pull requests and temp-folder reads without a prompt, and block pushes to main, dev and staging.",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,6 +8,16 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/permissions.sh\"",
             "timeout": 15
           }
         ]

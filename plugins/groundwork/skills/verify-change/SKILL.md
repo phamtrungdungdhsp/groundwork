@@ -1,6 +1,6 @@
 ---
 name: verify-change
-description: Use this after test-driven-development has finished a task (tests green, refactor done), before moving to the next task. Runs in a fresh, independent agent that gets only the plan, the test plan, the task and the verification file path (never the diff or the implementer's reasoning), and checks the finished work by running the real system through its real interface and carrying out each test-plan case for that task step by step, then saves evidence for every case (what was done, what was observed, the command log entry that shows it where the tool keeps one, pass / fail / not verified) to a verification file next to the plan. Confirms the work does what the plan promised, instead of trusting the tests the implementer wrote. Reports and hands failures back, never edits the test plan or expected results to make a case pass. Never run against production.
+description: Use this once test-driven-development has finished every task in the plan (all tests green, refactor done). Runs once, at the end of the plan, in a fresh, independent agent that gets only the plan, the test plan and the verification file path (never the diff or the implementer's reasoning), and checks the finished work by running the real system through its real interface and carrying out each test-plan case, task by task, step by step, then saves evidence for every case (what was done, what was observed, the command log entry that shows it where the tool keeps one, pass / fail / not verified) to a verification file next to the plan. Confirms the work does what the plan promised, instead of trusting the tests the implementer wrote. Reports and hands failures back, never edits the test plan or expected results to make a case pass. Never run against production.
 ---
 
 # Verify Change
@@ -13,20 +13,19 @@ The point is that the user can review a short list of proven results instead of 
 
 ## Before starting
 
-You need the plan and the approved test plan for this work (`plans/`), and a task that has just gone green in `test-driven-development`. Verify one task at a time, the task that just finished.
+You need the plan and the approved test plan for this work (`plans/`), and every task in the plan gone green in `test-driven-development`. Verification runs once, at the end of the plan, over all the tasks: the system is started and set up once (images built, services up, data seeded) and every task's cases run against it, instead of rebuilding the environment after each task. Go through the tasks in the plan's order.
 
 ## Runs in its own agent
 
-This check always runs in a fresh agent that didn't write the code: a separate agent (subagent) where the tool has one, otherwise a fresh session. The agent that finished the task starts it and gives it only four things:
+This check always runs in a fresh agent that didn't write the code: a separate agent (subagent) where the tool has one, otherwise a fresh session. The agent that implemented the plan starts it and gives it only three things:
 
 - the path of the plan
 - the path of the test plan (its "How to run and observe" section included)
-- which task to verify
 - the path of the verification file
 
 Nothing else: not the diff, not the implementer's reasoning, not a summary of what was built or how. Those carry the implementer's view of the work, which is exactly what this check is meant to be free of. If you are the verifying agent, don't go looking for them either (no reading the diff or the commit log of the work).
 
-The verifying agent writes its results to the verification file and reports back in a few lines: which IDs passed, failed or are not verified, and why for each one that didn't pass. It doesn't fix anything. After a fix, a new fresh agent verifies the task again, never the one that verified it before and never the implementer.
+The verifying agent writes its results to the verification file and reports back in a few lines: which IDs passed, failed or are not verified, and why for each one that didn't pass. It doesn't fix anything. After a fix, a new fresh agent verifies again, never the one that verified it before and never the implementer. It re-runs the cases of the tasks that failed or were touched by the fix, and the cases of other tasks that the fix could reach; passing tasks the fix didn't touch keep their results.
 
 ## Step 1 — Confirm the target is safe, and how to run it
 
@@ -44,9 +43,9 @@ The verifying agent writes its results to the verification file and reports back
 - **Read-only checks of state.** To confirm what the system stored or did, read the database, logs, or queue through read-only access if you have it. A "success" response means little if no record exists, or two do.
 - **Don't change anything to make a case pass.** Not the code, not the test plan, not the expected result. If a case fails, that's a result to record. Using the means the test plan names for shortening time (a config value, a test clock, seed data) is part of running the case, not a change.
 
-## Step 3 — Run each case for the task
+## Step 3 — Run each case, task by task
 
-Go through the task's test-plan IDs one at a time, including the cases that come from the plan's Approach (duplicate delivery, dependency down, restart). For a case with a variation table, check every row.
+Start the system once and keep it running for the whole check; rebuild or restart only when a case needs it (a restart case, a config value the test plan names). Then, for each task in the plan's order, go through its test-plan IDs one at a time, including the cases that come from the plan's Approach (duplicate delivery, dependency down, restart). For a case with a variation table, check every row.
 
 When the task has `Existing tests that change` entries (`2.C1`, ...), verify each one like a case: carry out its New workflow through the real interface and check its `Result:`. Then carry out its Old workflow and confirm the old result no longer happens; a system that still does both, or still does the old one, fails the entry. For an entry marked removed, confirm the old behavior is gone. Also check that the test in the code now matches the New workflow (it's the one place you read test code), and fail the entry if it was changed to something else.
 
@@ -72,8 +71,8 @@ Keep the cost proportional to what's at stake:
 
 ## Step 4 — Decide what happens next
 
-- **Every case passes:** write the report and report back, and the loop continues with the next task. No need to stop for approval.
-- **A case fails and the code is at fault:** report it back. `test-driven-development` fixes it, and a new fresh agent verifies that task again. Stay within the same limit TDD uses: at most 2-3 diagnosed attempts, then stop and report what's failing and what you've ruled out.
+- **Every case passes:** write the report and report back.
+- **A case fails and the code is at fault:** finish the other cases, then report every failure back together. `test-driven-development` fixes them, and a new fresh agent verifies again. Stay within the same limit TDD uses: at most 2-3 diagnosed attempts, then stop and report what's failing and what you've ruled out.
 - **The system's behavior looks reasonable but differs from the test plan:** the test plan may be wrong. Stop and ask the user. Do not edit the test plan or its expected results yourself. If the user agrees, `course-correct` is the way to change it.
 - **Behavior that doesn't match the plan's Approach** (a timer where the plan says a queue): that is a failure, even if the visible result looks right.
 - **A case can't be run:** mark it **not verified** and say why. Never mark it pass.
@@ -87,7 +86,7 @@ Use the same date-time and slug as the plan. Save to:
 plans/<YYYY-MM-DD-HHmm>-<slug>-verification.md
 ```
 
-Create it when the first task is verified, then add a section for each later task. If a task is verified again after a fix, replace its section and note the earlier failure briefly.
+Write one section per task. If a task is verified again after a fix, replace its section and note the earlier failure briefly.
 
 ```markdown
 # Verification: <Plan title>
@@ -138,8 +137,6 @@ Environment: <where this ran, and the commit if known>
 
 Put a blank line between every field and before and after every list or table, so they render apart. Leave out sections with nothing in them. Don't delete the data under `Left behind` unless the user asks.
 
-## After a task, and at the end
+## At the end
 
-After a passing task, say in one line which IDs passed; the loop moves on. Only stop when something needs the user: a failure that stays after the allowed attempts, a test plan that looks wrong, or a decision that was flagged in the plan.
-
-When the last task is verified, tell the user where the verification file is and give a short recap: how many cases passed, and any fail or not-verified items. Then stop. Whether the work is accepted is the user's decision.
+When every task is verified, tell the user where the verification file is and give a short recap: how many cases passed, and any fail or not-verified items. Then stop. Whether the work is accepted is the user's decision.

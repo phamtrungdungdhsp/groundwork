@@ -129,7 +129,7 @@ Then **stop and wait for approval**, as `writing-test-plan` does. If a tool call
 
 ## Step 6 — Build and verify, on its own
 
-Once the test plan is approved, run the same loop as `feature-development`: `test-driven-development` and `verify-change` over each task in the correction plan, without stopping between tasks, with `verify-change` in a fresh, independent agent each time. The stop conditions are the ones `test-driven-development` lists.
+Once the test plan is approved, run the same loop as `feature-development`: `test-driven-development` over each task in the correction plan, without stopping between tasks, then `verify-change` once for the whole correction plan, in a fresh, independent agent. The stop conditions are the ones `test-driven-development` lists.
 
 Two things are specific to a correction:
 
