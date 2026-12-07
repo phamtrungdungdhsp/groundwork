@@ -62,7 +62,22 @@ Work through one actor's goal at a time, and stay in character:
 - **Pursue the goal, not a script.** If the obvious path fails, try what a real person would try next: go back, retry, or look for another route.
 - **Press where real use goes wrong.** Where it fits the actor, reload mid-flow, submit twice, use the back button, leave a required field empty, or open a link meant for someone else.
 
-Use whatever drives the real interface: a browser tool for a UI, HTTP requests for an API, or the command line for a CLI. If you don't have a way to reach an interface, tell the user rather than quietly testing a different one.
+Drive the real interface with these defaults. If the user already uses another tool that goes through the same real interface (Claude in Chrome, Cypress, Postman), use theirs instead:
+
+| Interface | Default tool | Observe with | Evidence |
+|-----------|--------------|--------------|----------|
+| API | `curl -i` (pipe to `jq` if it helps) | the response, status and headers | the command log |
+| UI | Playwright MCP, started with `--caps=devtools` | `browser_snapshot` | a trace (and a video when someone non-technical will watch it) recorded for the whole session, plus screenshots only where listed below |
+| CLI | the shell | the output | the command log |
+
+For a UI, keep it fast by separating watching from keeping evidence:
+
+- **Watch through `browser_snapshot`, not screenshots.** It returns the page as text (buttons, fields, messages), which is quicker and cheaper to read, and it is what the actor goes by anyway.
+- **Let the browser record.** Before the first actor, pick the report's timestamp and slug (Step 6) and make sure Playwright MCP runs with `--caps=devtools --output-dir role-play-reports/<YYYY-MM-DD-HHmm>-<slug>/`. Call `browser_start_tracing` once (and `browser_start_video` if a video is wanted), add a `browser_video_chapter` at the start of each flow, and call `browser_stop_tracing` / `browser_stop_video` after the last one. Every action in between is captured with no extra steps. If the server runs without the devtools capability, tell the user once that the session won't be recorded and how to enable it, then carry on.
+- **Take a screenshot only** for a finding, for a problem the snapshot can't show (broken layout, overlapping text, wrong colours), and at the last step of each core flow. Save them in the same folder.
+- **Use `browser_network_requests` and `browser_console_messages`** when something goes wrong: many UI problems are really a bad API response or a script error, and these show it faster than a picture.
+
+If you don't have a way to reach an interface, tell the user rather than quietly testing a different one.
 
 When actors affect each other, play that too. After a customer places an order, switch to the admin and see whether it appears correctly, then switch back and see what the customer now sees.
 
@@ -88,7 +103,9 @@ Get the real current date and time from the system (e.g. run `date +%Y-%m-%d-%H%
 role-play-reports/<YYYY-MM-DD-HHmm>-<slug>.md
 ```
 
-Create the directory at the project root if it doesn't exist. `<slug>` is a short kebab-case name for what was tested.
+Create the directory at the project root if it doesn't exist. `<slug>` is a short kebab-case name for what was tested. If a UI was recorded, use the same timestamp and slug as its folder, so the report sits next to `role-play-reports/<YYYY-MM-DD-HHmm>-<slug>/`.
+
+Evidence in the report points to what was kept: the command log entry for an API or CLI step, and for a UI step the screenshot file, or the trace with the action to look at (open it with `npx playwright show-trace <file>`).
 
 ```markdown
 # Role-Play Report: <what was tested>
@@ -125,6 +142,8 @@ A few sentences. If any core flow isn't `works`, the first sentence names it. Th
 **Expected:** <what this actor should have gotten>
 
 **Actual:** <what happened, with the exact message, status, or state>
+
+**Evidence:** <command log entry, screenshot file, or trace and action>
 
 ### F2: ...
 
@@ -163,4 +182,4 @@ Don't delete the data listed under `Left behind` unless the user asks.
 
 ## After saving
 
-Tell the user where the report was saved, then give a short recap: first any core flow that isn't `works`, then the high-severity findings, then which goals were achieved. Then stop. Which findings matter and what to do about them is the user's decision.
+Tell the user where the report (and the recording folder, if there is one) was saved, then give a short recap: first any core flow that isn't `works`, then the high-severity findings, then which goals were achieved. Then stop. Which findings matter and what to do about them is the user's decision.
