@@ -161,10 +161,11 @@ Keep the section to what the search actually found. An empty check is fine and l
 
 Where code goes is a decision as real as the mechanism, and the cheapest time to correct it is before the code exists: a rule written into a route handler, or a new module named after one action, is easy to spot in two lines of a plan and tedious to move later. For backend work, follow `backend-clean-architecture` (or the project's own layer rules, which win where they differ) and say, in plain words, the module, layer, port and route each task touches:
 
-> **Placement:** application module `invoice` (new use case file `invoice_usecase`), port `mail` in common with `smtp` and `log` implementations in infrastructure, route `invoice` in controllers. The overdue rule goes in `shared/` because `reminder` needs it too.
+> **Placement:** application module `invoice` (new use case file `invoice_usecase`), port `mail` in common with `smtp` and `log` implementations in infrastructure, routes in the API group `controllers/billing/` (which also calls `payment`), behind the `customer` guard in `infrastructure/http`. The overdue rule goes in `shared/` because `reminder` needs it too.
 
 - The module is the business noun the work is about (`invoice`, `member`), never an action (`send`, `cleanup`) or a caller. Put new work in the existing module of its domain.
 - Name each new port, repository and route. A repository for the service's own database needs no port; any other outside dependency does.
+- Routes go in an API group, named by how the API is called; a group may call several modules, so it need not share the module's name. In NestJS the controller lives in the module's own folder instead.
 - Stay at the level of folders and files, not function names or signatures.
 - Leave the field out for work that has no backend code (docs, config, frontend).
 

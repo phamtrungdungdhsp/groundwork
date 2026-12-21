@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import type { HealthResponse } from '../../dto/health.dto.js';
+import type { HealthResponse } from './dto/health.dto.js';
 
 @Controller('health')
 export class HealthController {

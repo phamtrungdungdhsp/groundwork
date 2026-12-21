@@ -8,7 +8,7 @@ test('GET /health answers ok without a database', async () => {
   process.env.DATABASE_URL = 'postgres://nobody@127.0.0.1:1/none';
   process.env.RUN_MIGRATIONS = 'false';
   const { AppModule } = await import('../src/app.module.js');
-  const { configureHttpApp } = await import('../src/controllers/http-app.js');
+  const { configureHttpApp } = await import('../src/infrastructure/http/http-app.js');
 
   const app = await NestFactory.create(AppModule, { logger: ['error'], abortOnError: false });
   configureHttpApp(app);

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Tests for skills/backend-scaffold (scaffold.sh and its templates), for test plan
-# plans/2026-12-21-0857-backend-architecture-and-scaffold-test-plan.md (Tasks 4 and 5).
+# Tests for skills/backend-scaffold (scaffold.sh and its templates).
+#   4_x, 5_x     test plan plans/2026-12-21-0857-backend-architecture-and-scaffold-test-plan.md (Tasks 4 and 5)
+#   n4_x, n6_x   test plan plans/2026-12-21-1024-controllers-by-domain-and-sibling-cycles-test-plan.md
+#                (Task 4, Task 6 cases 6.1 to 6.3)
 # Slow: builds real projects (cargo, npm) and downloads their dependencies.
 # Run: bash plugins/groundwork/tests/scaffold.sh [test-id ...]   e.g. scaffold.sh 4_5 4_6
 set -u
@@ -74,13 +76,16 @@ t_4_1() {
 }
 
 # 4.2 Base có đúng khung và không có module nghiệp vụ
+# 4.C1 (plan 2026-12-21-1024): controllers/{dto,guards,middleware,routes} files replaced by
+#       controllers/health/{routes,dto} and infrastructure/http/{guards,middleware}.
 t_4_2() {
   ensure_rust
   local f
   for f in src/main.rs src/lib.rs src/common/mod.rs src/common/config.rs src/common/error.rs src/common/app_state.rs \
-           src/common/clock.rs src/common/ports/mod.rs src/controllers/mod.rs src/controllers/dto/mod.rs \
-           src/controllers/guards/mod.rs src/controllers/middleware/mod.rs src/controllers/routes/mod.rs \
-           src/controllers/routes/health/mod.rs src/application/mod.rs src/shared/mod.rs \
+           src/common/clock.rs src/common/ports/mod.rs src/controllers/mod.rs src/controllers/health/mod.rs \
+           src/controllers/health/routes/mod.rs src/controllers/health/dto/mod.rs src/infrastructure/http/mod.rs \
+           src/infrastructure/http/guards/mod.rs src/infrastructure/http/middleware/mod.rs \
+           src/application/mod.rs src/shared/mod.rs \
            src/infrastructure/mod.rs src/infrastructure/database/mod.rs \
            Cargo.toml Makefile .github/workflows/ci.yml ARCHITECTURE.md CLAUDE.md README.md \
            .groundwork/layers scripts/check-layers.sh scripts/test-check-layers.sh; do
@@ -187,21 +192,24 @@ t_5_1() {
 }
 
 # 5.2 Base NestJS đúng khung 5 tầng
+# 4.C2 (plan 2026-12-21-1024): controller, module and DTO in application/health/, the filter in
+#       infrastructure/http/, no src/controllers/, framework=nestjs.
 t_5_2() {
   ensure_nest
   local f
   for f in src/main.ts src/app.module.ts src/common/config/configuration.ts src/common/config/env.validation.ts \
-           src/common/errors/app.error.ts src/controllers/middleware/all-exceptions.filter.ts \
-           src/controllers/routes/health/health.module.ts src/controllers/routes/health/health.controller.ts \
-           src/controllers/dto/health.dto.ts src/infrastructure/database/database.module.ts \
+           src/common/errors/app.error.ts src/infrastructure/http/middleware/all-exceptions.filter.ts \
+           src/application/health/health.module.ts src/application/health/health.controller.ts \
+           src/application/health/dto/health.dto.ts src/infrastructure/database/database.module.ts \
            src/infrastructure/database/data-source.ts package.json .groundwork/layers \
            scripts/check-layers.sh scripts/test-check-layers.sh ARCHITECTURE.md CLAUDE.md README.md .github/workflows/ci.yml; do
     [ -f "$NEST/$f" ] || fail "missing $f"
   done
-  for d in src/common/ports src/controllers/guards src/infrastructure/database/migrations; do
+  for d in src/common/ports src/infrastructure/http/guards src/infrastructure/database/migrations; do
     [ -d "$NEST/$d" ] || fail "missing folder $d"
   done
-  [ "$(ls -A "$NEST/src/application")" = ".gitkeep" ] || fail "application is not empty: $(ls -A "$NEST/src/application")"
+  [ ! -e "$NEST/src/controllers" ] || fail "src/controllers still exists"
+  grep -q '^framework=nestjs' "$NEST/.groundwork/layers" || fail ".groundwork/layers has no framework=nestjs"
   [ "$(ls -A "$NEST/src/shared")" = ".gitkeep" ] || fail "shared is not empty: $(ls -A "$NEST/src/shared")"
   [ "$(ls -A "$NEST/src/common/ports")" = ".gitkeep" ] || fail "common/ports is not empty: $(ls -A "$NEST/src/common/ports")"
   grep -q '"name": "billing"' "$NEST/package.json" || fail "package.json has no name billing"
@@ -223,6 +231,7 @@ t_5_3() {
 }
 
 # 5.4 Test âm trong dự án NestJS bắt được vi phạm
+# 4.C3 (plan 2026-12-21-1024): "routes" case becomes "controller", plus a "cycle" case.
 t_5_4() {
   ensure_nest
   local before after out rc
@@ -230,14 +239,124 @@ t_5_4() {
   out="$(cd "$NEST" && bash scripts/test-check-layers.sh 2>&1)"; rc=$?
   after="$(tree_sum "$NEST")"
   [ "$rc" -eq 0 ] || fail "test-check-layers exit $rc: $(tail_of "$out")"
-  for case_ in "routes" "module" "vendor"; do
+  for case_ in "controller" "module" "vendor" "cycle"; do
     printf '%s' "$out" | grep -qiE "caught.*$case_|$case_.*caught" || fail "no 'caught' line for $case_ in: $(tail_of "$out")"
   done
   printf '%s' "$out" | grep -qiE 'alias' || fail "no alias-import case in: $(tail_of "$out")"
   [ "$before" = "$after" ] || fail "the real source tree changed"
 }
 
-ALL=(4_5 4_6 4_1 4_2 4_3 4_4 5_1 5_2 5_3 5_4)
+
+# ---- plan 2026-12-21-1024 -----------------------------------------------------------------------
+
+# 4.1 Base Rust theo cấu trúc mới, mọi thứ xanh
+t_n4_1() {
+  ensure_rust
+  [ "$(cat "$WORK/rust.rc")" -eq 0 ] || { fail "scaffold exit $(cat "$WORK/rust.rc"): $(tail_of "$(cat "$WORK/rust.out")")"; return; }
+  grep -q '^FAIL' "$WORK/rust.out" && fail "a self-check step failed: $(tail_of "$(cat "$WORK/rust.out")")"
+  local d
+  for d in routes dto; do
+    [ -f "$RUST/src/controllers/health/$d/mod.rs" ] || fail "missing controllers/health/$d/mod.rs"
+    [ "$(ls "$RUST/src/controllers/health/$d" | grep -cv '^mod.rs$')" -eq 1 ] || fail "controllers/health/$d does not hold exactly one file besides mod.rs: $(ls "$RUST/src/controllers/health/$d")"
+  done
+  for d in guards middleware; do [ -d "$RUST/src/infrastructure/http/$d" ] || fail "missing infrastructure/http/$d"; done
+  for d in routes dto guards middleware; do [ ! -e "$RUST/src/controllers/$d" ] || fail "controllers/$d still exists"; done
+  run_in "$RUST" make lint
+}
+
+# 4.2 Base NestJS theo cấu trúc mới, mọi thứ xanh
+t_n4_2() {
+  ensure_nest
+  [ "$(cat "$WORK/nest.rc")" -eq 0 ] || { fail "scaffold exit $(cat "$WORK/nest.rc"): $(tail_of "$(cat "$WORK/nest.out")")"; return; }
+  grep -q '^FAIL' "$WORK/nest.out" && fail "a self-check step failed: $(tail_of "$(cat "$WORK/nest.out")")"
+  local f
+  for f in application/health/health.module.ts application/health/health.controller.ts application/health/dto/health.dto.ts \
+           infrastructure/http/middleware/all-exceptions.filter.ts; do
+    [ -f "$NEST/src/$f" ] || fail "missing src/$f"
+  done
+  [ -d "$NEST/src/infrastructure/http/guards" ] || fail "missing src/infrastructure/http/guards"
+  [ ! -e "$NEST/src/controllers" ] || fail "src/controllers still exists"
+  grep -q '^framework=nestjs' "$NEST/.groundwork/layers" || fail "no framework=nestjs"
+  local port pid res log="$WORK/nest-run-n42.log"
+  [ -f "$NEST/dist/main.js" ] || (cd "$NEST" && npm run build >/dev/null 2>&1) || { fail "build failed"; return; }
+  port="$(free_port)"
+  (cd "$NEST" && DATABASE_URL=postgres://nobody@127.0.0.1:1/none RUN_MIGRATIONS=false PORT="$port" exec node dist/main.js) > "$log" 2>&1 &
+  pid=$!
+  res="$(get_health "http://127.0.0.1:$port/health")"
+  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  case "$res" in "200 "*'"status":"ok"'*) ;; *) fail "GET /health: got '$res', log: $(tail_of "$(cat "$log")")" ;; esac
+}
+
+# 4.3 Test âm bắt cả vòng lặp anh em
+t_n4_3() {
+  ensure_rust; ensure_nest
+  local p before after out rc
+  for p in "$RUST" "$NEST"; do
+    before="$(tree_sum "$p")"
+    out="$(cd "$p" && bash scripts/test-check-layers.sh 2>&1)"; rc=$?
+    after="$(tree_sum "$p")"
+    [ "$rc" -eq 0 ] || fail "$(basename "$p"): test-check-layers exit $rc: $(tail_of "$out")"
+    printf '%s' "$out" | grep -qiE 'caught.*cycle' || fail "$(basename "$p"): no 'caught' line for the cycle: $(tail_of "$out")"
+    printf '%s' "$out" | grep -q 'MISSED' && fail "$(basename "$p"): a case was missed: $(tail_of "$out")"
+    [ "$before" = "$after" ] || fail "$(basename "$p"): the real source tree changed"
+  done
+}
+
+# all_sum DIR: checksum of every file (outside build output), to prove nothing was written.
+all_sum() { (cd "$1" && find . -path ./target -prune -o -path ./node_modules -prune -o -path ./dist -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done); }
+
+# 6.1 Dự án khớp chuẩn thì đối chiếu xanh
+t_n6_1() {
+  ensure_rust; ensure_nest
+  local p want before out rc
+  for p in "$RUST" "$NEST"; do
+    if [ "$p" = "$RUST" ]; then want=rust-axum-sqlx; else want=nestjs-typeorm; fi
+    before="$(all_sum "$p")"
+    out="$(bash "$SCAFFOLD" --audit --dir "$p" 2>&1)"; rc=$?
+    [ "$rc" -eq 0 ] || fail "$want: audit exit $rc: $out"
+    printf '%s' "$out" | grep -q "$want" || fail "$want: stack not named: $out"
+    printf '%s' "$out" | grep -qi 'mismatch:' && fail "$want: reported a mismatch: $out"
+    [ "$before" = "$(all_sum "$p")" ] || fail "$want: the audit changed files"
+  done
+}
+
+# 6.2 Dự án lệch thì liệt kê từng chỗ kèm gợi ý, không ghi gì
+t_n6_2() {
+  ensure_rust
+  local p="$WORK/audit-rust" before out rc
+  rm -rf "$p"; mkdir -p "$p"
+  (cd "$RUST" && tar --exclude=./target -cf - .) | (cd "$p" && tar -xf -)
+  rm -f "$p/.groundwork/layers"
+  mkdir -p "$p/src/controllers/routes"; mv "$p/src/controllers/health" "$p/src/controllers/routes/health"
+  rm -rf "$p/src/infrastructure/http"
+  before="$(all_sum "$p")"
+  out="$(bash "$SCAFFOLD" --audit --dir "$p" 2>&1)"; rc=$?
+  [ "$rc" -eq 1 ] || fail "audit exit $rc (want 1): $out"
+  [ "$(printf '%s\n' "$out" | grep -i 'mismatch:' | grep -c '\.groundwork/layers')" -eq 1 ] || fail "not exactly one line for the missing config: $out"
+  printf '%s\n' "$out" | grep -i 'mismatch:' | grep '\.groundwork/layers' | grep -qi 'create' || fail "no suggestion to create the config: $out"
+  [ "$(printf '%s\n' "$out" | grep -i 'mismatch:' | grep -c 'src/controllers/routes')" -eq 1 ] || fail "not exactly one line for src/controllers/routes: $out"
+  printf '%s\n' "$out" | grep 'src/controllers/routes' | grep -q 'controllers/<group>/routes' || fail "no suggestion to move to controllers/<group>/routes: $out"
+  [ "$(printf '%s\n' "$out" | grep -i 'mismatch:' | grep -c 'src/infrastructure/http')" -eq 1 ] || fail "not exactly one line for src/infrastructure/http: $out"
+  printf '%s\n' "$out" | grep 'src/infrastructure/http' | grep -qi 'create' || fail "no suggestion to create src/infrastructure/http: $out"
+  [ "$before" = "$(all_sum "$p")" ] || fail "the audit changed files"
+}
+
+# 6.3 Tham số sai thì exit 2
+t_n6_3() {
+  local d="$WORK/audit-readme" out rc before
+  rm -rf "$d"; mkdir -p "$d"; echo hello > "$d/README.md"
+  before="$(all_sum "$d")"
+  out="$(bash "$SCAFFOLD" --audit --dir "$d" 2>&1)"; rc=$?
+  [ "$rc" -eq 2 ] || fail "unknown stack: exit $rc (want 2): $out"
+  printf '%s' "$out" | grep -qi 'stack' || fail "unknown stack: message does not say why: $out"
+  [ "$before" = "$(all_sum "$d")" ] || fail "unknown stack: something was written"
+  out="$(bash "$SCAFFOLD" --audit --dir "$WORK/does-not-exist" 2>&1)"; rc=$?
+  [ "$rc" -eq 2 ] || fail "missing folder: exit $rc (want 2): $out"
+  printf '%s' "$out" | grep -qi 'not found\|does not exist' || fail "missing folder: message does not say why: $out"
+  [ ! -e "$WORK/does-not-exist" ] || fail "missing folder: it was created"
+}
+
+ALL=(4_5 4_6 4_1 4_2 4_3 4_4 5_1 5_2 5_3 5_4 n4_1 n4_2 n4_3 n6_1 n6_2 n6_3)
 for id in "${@:-${ALL[@]}}"; do
   WHY=""
   "t_$id"

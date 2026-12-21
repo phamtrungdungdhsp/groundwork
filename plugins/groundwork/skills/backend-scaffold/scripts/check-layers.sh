@@ -3,17 +3,27 @@
 # (common / controllers / application / shared / infrastructure).
 #
 #   common                   may use: nothing above it
-#   infrastructure           may use: common
+#   infrastructure           may use: common, and other infrastructure folders (one way, see cycles)
+#                            infrastructure/http holds the HTTP tools: guards and middleware
 #   shared                   may use: infrastructure, common
 #   application/<a>          may use: infrastructure, shared, common, and itself
 #                            (never application/<b>, never controllers; files of one module never
 #                            import each other; a spec/test file may import the file it tests)
-#   controllers/routes       may use: application, shared, common, controllers/dto (never infrastructure)
-#   controllers/guards       may use: infrastructure, common, controllers/dto
-#   controllers/middleware   (never application, never controllers/routes)
+#   controllers/<group>      an API group, named freely (checkout, admin, webhook); not tied to one
+#                            application module. May use: application, shared, common, itself, and
+#                            from infrastructure only infrastructure/http. Never another group.
 #   anything else            never imports controllers, except the entry files
 #                            (Rust: main.rs, lib.rs; TypeScript: main.ts, app.module.ts)
+#   framework=nestjs         no controllers layer: controller, module and dto/ live in application/<a>/.
+#                            Those HTTP files may import the other files of their module, and from
+#                            infrastructure only infrastructure/http. Use case files keep the rule above.
+#   sibling cycles           children of one folder (files or folders, at any depth below a layer) may
+#                            use each other one way only: a -> b -> ... -> a is reported with the
+#                            import behind each step. Files named mod.rs / index.ts count as their folder.
 #   vendor names             (config `vendors`, any case, comments included) only under infrastructure/
+#   exceptions               (config `exception`, a path inside src) temporary exceptions of a project:
+#                            violations in that path are listed apart and don't fail the check; a cycle
+#                            is an exception when one of its steps is in that path.
 #
 # Imports read:
 #   rust        `use` trees (nested groups, multi-line, `as`, `self`) and inline paths starting with
@@ -23,8 +33,9 @@
 #               `src/` and `@/` aliases are resolved inside the source folder; anything else is a package.
 #   Comments are skipped (except for vendor names).
 #
-# Config: <project>/.groundwork/layers, key=value lines:
-#   language=rust|typescript   src=src   vendors=stripe keycloak
+# Config: <project>/.groundwork/layers, key=value lines (`#` starts a comment):
+#   language=rust|typescript   src=src   vendors=stripe keycloak   framework=nestjs (optional)
+#   exception=controllers/legacy   (repeatable)
 #
 # Usage: scripts/check-layers.sh [project-root]   (default: the folder above this script)
 # Exit:  0 passed, 1 violations (file:line and the rule broken), 2 bad config.
@@ -39,7 +50,7 @@ if [[ ! -f "$config" ]]; then
   exit 2
 fi
 
-language=""; src="src"; vendors=""
+language=""; src="src"; vendors=""; framework=""; exceptions=""
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%%#*}"
   [[ "$line" == *=* ]] || continue
@@ -49,8 +60,15 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     language) language="$value" ;;
     src) src="$value" ;;
     vendors) vendors="$value" ;;
+    framework) framework="$value" ;;
+    exception) value="${value%/}"; [[ -n "$value" ]] && exceptions="${exceptions:+$exceptions }$value" ;;
   esac
 done < "$config"
+
+case "$framework" in
+  ""|nestjs) ;;
+  *) echo "check-layers: framework '$framework' is not supported (use nestjs, or leave it out)" >&2; exit 2 ;;
+esac
 
 case "$language" in
   rust) ext="rs" ;;
@@ -228,8 +246,6 @@ BEGIN { FS = "\t"; layer["common"]; layer["controllers"]; layer["application"]; 
   if (!(tl in layer)) next
   sl = S[1]
   entry = (n == 1 && (S[1] == "main" || S[1] == "lib" || S[1] == "app.module"))
-  sub_ = (sl == "controllers" && n >= 3) ? S[2] : ""
-  tsub = (tl == "controllers") ? T[2] : ""
 
   if (sl == "common" && tl != "common")
     out("common/ must not import application/, shared/, infrastructure/ or controllers/")
@@ -237,30 +253,104 @@ BEGIN { FS = "\t"; layer["common"]; layer["controllers"]; layer["application"]; 
     out("infrastructure/ must not import application/, shared/ or controllers/")
   else if (sl == "shared" && (tl == "application" || tl == "controllers"))
     out("shared/ must not import application/ or controllers/")
-  else if (sl == "controllers" && sub_ == "routes" && tl == "infrastructure")
-    out("controllers/routes/ must not import infrastructure/; return a use case type from application/ instead")
-  else if (sl == "controllers" && (sub_ == "guards" || sub_ == "middleware")) {
-    if (tl == "application")
-      out("controllers/" sub_ "/ must not import application/; guards and middleware are HTTP plumbing, not business rules")
-    else if (tl == "controllers" && tsub == "routes")
-      out("controllers/" sub_ "/ must not import controllers/routes/")
+  else if (sl == "controllers") {
+    if (n >= 3) {
+      g = S[2]
+      if (tl == "infrastructure" && T[2] != "http")
+        out("controllers/" g "/ may use only infrastructure/http/ from infrastructure/; reach other tools through a use case in application/")
+      else if (tl == "controllers" && T[2] != "" && T[2] != "*" && T[2] != g)
+        out("controllers/" g "/ must not import other controller groups; put what they share in common/ or application/")
+    }
   } else if (sl == "application" && n >= 2) {
-    m = S[2]
+    m = S[2]; f = (n >= 3) ? S[3] : ""
+    http = (framework == "nestjs" && n >= 3 && (f ~ /\.controller$/ || f ~ /\.module$/ || (f == "dto" && n >= 4)))
     if (tl == "controllers")
       out("application/" m "/ must not import controllers/")
     else if (tl == "application" && T[2] != "" && T[2] != "*" && T[2] != m)
       out("application/" m "/ must not import other application modules; put shared rules in shared/ or duplicate them")
-    else if (tl == "application" && T[2] == m && n >= 3 && S[3] != "mod" && S[3] != "index" && T[3] != "" && T[3] != "*" \
-             && T[3] != S[3] && S[3] != T[3] ".spec" && S[3] != T[3] ".test")
-      out("application/" m "/" S[3] " must not import other files of its module; put shared code in shared/ or duplicate it")
-  } else if (sl != "controllers" && !entry && tl == "controllers")
+    else if (http && tl == "infrastructure" && T[2] != "http")
+      out("application/" m "/" f " may use only infrastructure/http/ from infrastructure/; repositories and providers reach it through the use case")
+    else if (!http && tl == "application" && T[2] == m && n >= 3 && f != "mod" && f != "index" && T[3] != "" && T[3] != "*" \
+             && T[3] != f && f != T[3] ".spec" && f != T[3] ".test")
+      out("application/" m "/" f " must not import other files of its module; put shared code in shared/ or duplicate it")
+  } else if (!entry && tl == "controllers")
     out("only the entry files may import controllers/")
+}
+AWK
+
+# ---------------------------------------------------------------------------------------------
+# Step 3: sibling cycles. Each import between two children of one folder is an edge; a cycle among
+# the children of a folder is reported once, with the import behind each step.
+# ---------------------------------------------------------------------------------------------
+read -r -d '' CYCLES <<'AWK'
+function unit(p) { sub(/\/\*$/, "", p); sub(/\/(mod|index)$/, "", p); return p }
+function under(a, b) { return a == b || index(a, b "/") == 1 }
+function isort(arr, k,   i, j, v) { for (i = 2; i <= k; i++) { v = arr[i]; for (j = i - 1; j >= 1 && arr[j] > v; j--) arr[j + 1] = arr[j]; arr[j + 1] = v } }
+BEGIN { FS = "\t" }
+{
+  s = unit($3); t = unit($4)
+  if (s == "" || t == "" || under(s, t) || under(t, s)) next
+  ns = split(s, S, "/"); nt = split(t, T, "/")
+  k = 0; while (k < ns && k < nt && S[k + 1] == T[k + 1]) k++
+  if (k == 0) next                       # between layers: the layer rules cover it
+  par = S[1]; for (i = 2; i <= k; i++) par = par "/" S[i]
+  a = S[k + 1]; b = T[k + 1]
+  if ((par, a, b) in loc) next
+  loc[par, a, b] = $1 ":" $2 ": " $5
+  if (!((par, a) in isnode)) { isnode[par, a] = 1; nodes[par] = nodes[par] " " a }
+  if (!((par, b) in isnode)) { isnode[par, b] = 1; nodes[par] = nodes[par] " " b }
+  adj[par, a] = adj[par, a] " " b
+  parents[par] = 1
+}
+END {
+  np = 0; for (par in parents) plist[++np] = par
+  isort(plist, np)
+  for (pi = 1; pi <= np; pi++) {
+    par = plist[pi]
+    nn = split(nodes[par], N, " "); isort(N, nn)
+    # reach[u, v]: v reachable from u in one or more steps
+    for (x in reach) delete reach[x]
+    for (i = 1; i <= nn; i++) {
+      u = N[i]; qh = 1; qt = 0
+      m = split(adj[par, u], A, " "); for (j = 1; j <= m; j++) if (!((u, A[j]) in reach)) { reach[u, A[j]] = 1; Q[++qt] = A[j] }
+      while (qh <= qt) {
+        v = Q[qh++]; m = split(adj[par, v], A, " ")
+        for (j = 1; j <= m; j++) if (!((u, A[j]) in reach)) { reach[u, A[j]] = 1; Q[++qt] = A[j] }
+      }
+    }
+    for (i = 1; i <= nn; i++) {
+      u = N[i]
+      if (!((u, u) in reach)) continue
+      smallest = 1
+      for (j = 1; j < i; j++) if (((u, N[j]) in reach) && ((N[j], u) in reach)) { smallest = 0; break }
+      if (!smallest) continue
+      # shortest way back to u, neighbours in name order
+      for (x in prev) delete prev[x]
+      qh = 1; qt = 1; Q[1] = u; found = 0
+      while (qh <= qt && !found) {
+        v = Q[qh++]; m = split(adj[par, v], A, " "); isort(A, m)
+        for (j = 1; j <= m; j++) {
+          w = A[j]
+          if (w == u) { last = v; found = 1; break }
+          if (!(w in prev) && ((w, u) in reach)) { prev[w] = v; Q[++qt] = w }
+        }
+      }
+      ns = 0; w = last; path[++ns] = w
+      while (w != u) { w = prev[w]; path[++ns] = w }
+      text = u; for (j = ns - 1; j >= 1; j--) text = text " → " path[j]; text = text " → " u
+      reason = "sibling cycle under " par "/: " text "; children of one folder may use each other one way only"
+      for (j = ns; j >= 1; j--) { from = path[j]; to = (j == 1) ? u : path[j - 1]; printf "%s\t%s\n", reason, loc[par, from, to] }
+    }
+  }
 }
 AWK
 
 imports="$(find "$src" -type f -name "*.$ext" ! -name '*.d.ts' -print | LC_ALL=C sort | while IFS= read -r f; do printf '%s\0' "$f"; done \
   | xargs -0 awk -v lang="$language" -v srcdir="$src" -v q="'" "$EXTRACT")"
-violations="$(printf '%s\n' "$imports" | awk "$RULES")"
+violations="$(printf '%s\n' "$imports" | awk -v framework="$framework" "$RULES")"
+cycles="$(printf '%s\n' "$imports" | awk -v src="$src" "$CYCLES")"
+if [[ -n "$cycles" ]]; then violations="${violations:+$violations
+}$cycles"; fi
 
 # Vendor names: one list, matched ignoring case, comments included, anywhere but infrastructure/.
 if [[ -n "$vendors" ]]; then
@@ -273,13 +363,38 @@ if [[ -n "$vendors" ]]; then
   fi
 fi
 
-if [[ -n "$violations" ]]; then
-  printf '%s\n' "$violations" | awk -F '\t' '
+# Split off the project's temporary exceptions: X = excepted, C = counted.
+marked="$(printf '%s\n' "$violations" | awk -F '\t' -v src="$src" -v ex="$exceptions" '
+  function excepted(l,   f, i, n, E, pre) {
+    f = l; sub(/:.*/, "", f); n = split(ex, E, " ")
+    for (i = 1; i <= n; i++) { pre = src "/" E[i]; if (f == pre || index(f, pre "/") == 1 || index(f, pre ".") == 1) return 1 }
+    return 0
+  }
+  NF < 2 { next }
+  { r[NR] = $1; l[NR] = $2; if ($1 ~ /^sibling cycle/ && excepted($2)) cyc[$1] = 1 }
+  END { for (i = 1; i <= NR; i++) if (i in r) printf "%s\t%s\t%s\n", ((r[i] in cyc) || excepted(l[i])) ? "X" : "C", r[i], l[i] }')"
+
+group() { awk -F '\t' -v pre="$1" '
     !($1 in seen) { seen[$1] = 1; order[++n] = $1 }
-    { lines[$1] = lines[$1] "  " $2 "\n" }
-    END { for (i = 1; i <= n; i++) printf "check-layers: %s\n%s", order[i], lines[order[i]] }'
-  broken="$(printf '%s\n' "$violations" | cut -f1 | LC_ALL=C sort -u | wc -l | tr -d ' ')"
+    { lines[$1] = lines[$1] pre "  " $2 "\n" }
+    END { for (i = 1; i <= n; i++) printf "%s%s\n%s", pre == "" ? "check-layers: " : pre, order[i], lines[order[i]] }'; }
+
+excepted_lines="$(printf '%s\n' "$marked" | awk -F '\t' '$1 == "X" { print $2 "\t" $3 }')"
+counted_lines="$(printf '%s\n' "$marked" | awk -F '\t' '$1 == "C" { print $2 "\t" $3 }')"
+
+if [[ -n "$excepted_lines" ]]; then
+  echo "check-layers: temporary exceptions (not counted): exception= in .groundwork/layers"
+  printf '%s\n' "$excepted_lines" | group "  "
+fi
+if [[ -n "$counted_lines" ]]; then
+  printf '%s\n' "$counted_lines" | group ""
+  broken="$(printf '%s\n' "$counted_lines" | cut -f1 | LC_ALL=C sort -u | wc -l | tr -d ' ')"
   echo "check-layers: $broken rule(s) broken" >&2
   exit 1
 fi
-echo "check-layers: layer check passed"
+if [[ -n "$excepted_lines" ]]; then
+  n_ex="$(printf '%s\n' "$excepted_lines" | cut -f1 | LC_ALL=C sort -u | wc -l | tr -d ' ')"
+  echo "check-layers: layer check passed ($n_ex temporary exception(s) not counted)"
+else
+  echo "check-layers: layer check passed"
+fi

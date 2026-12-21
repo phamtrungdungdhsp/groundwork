@@ -7,8 +7,8 @@ how Nest's dependency injection is wired without breaking the import rules, and 
 
 ```
 src/
-├── main.ts                          # bootstrap: ValidationPipe, global filter, start listening
-├── app.module.ts                    # root wiring: ConfigModule, DatabaseModule, provider modules, route modules
+├── main.ts                          # bootstrap: configureHttpApp, start listening
+├── app.module.ts                    # root wiring: ConfigModule, DatabaseModule, provider modules, domain modules
 ├── common/
 │   ├── config/
 │   │   ├── configuration.ts         # typed settings read from the environment (incl. <DEP>_PROVIDER)
@@ -18,24 +18,23 @@ src/
 │   ├── clock.ts                     # time source, swappable in tests
 │   └── ports/
 │       └── {dep}.port.ts            # interface + Symbol token for one external dependency
-├── controllers/
-│   ├── dto/
-│   │   └── {domain}.dto.ts          # request/response classes (class-validator) + mapping from use case types
-│   ├── guards/
-│   │   └── {auth}.guard.ts          # authentication, per-route caller allowlists
-│   ├── middleware/
-│   │   └── all-exceptions.filter.ts # renders one { error: {...} } envelope for anything thrown
-│   └── routes/
-│       └── {domain}/
-│           ├── {domain}.controller.ts   # HTTP handlers: parse, call use case, map result/error
-│           └── {domain}.module.ts       # Nest module: declares the controller and the use cases it calls
 ├── application/
 │   └── {domain}/                    # one business domain, e.g. member, asset, policy, grant
+│       ├── {domain}.module.ts       # Nest module: declares the controller and the use cases
+│       ├── {domain}.controller.ts   # HTTP handlers: parse, call use case, map result/error
 │       ├── {domain}.usecase.ts      # @Injectable() class + its own input/output/error types
-│       └── {subgroup}.usecase.ts    # optional, e.g. member/invitation.usecase.ts
+│       ├── {subgroup}.usecase.ts    # optional, e.g. member/invitation.usecase.ts
+│       └── dto/
+│           └── {domain}.dto.ts      # request/response classes (class-validator) + mapping from use case types
 ├── shared/
 │   └── {rule}.ts                    # business logic or view types several domains need
 └── infrastructure/
+    ├── http/                        # HTTP tools; the only part of infrastructure HTTP files may use
+    │   ├── http-app.ts              # configureHttpApp: ValidationPipe + global filter (main.ts and tests)
+    │   ├── guards/
+    │   │   └── {auth}.guard.ts      # authentication, per-route caller allowlists
+    │   └── middleware/
+    │       └── all-exceptions.filter.ts # renders one { error: {...} } envelope for anything thrown
     ├── database/
     │   ├── database.module.ts       # @Global(): DataSource + every repository as a provider
     │   ├── data-source.ts           # DataSource options, also used by the TypeORM CLI
@@ -50,22 +49,31 @@ src/
         └── log.{dep}.ts             # stand-in that behaves like the real thing
 ```
 
-### Where the Nest module file lives
+### Why the controller lives in application/{domain}/
 
-A Nest module lists its controller, so `{domain}.module.ts` sits next to the controller in
-`controllers/routes/{domain}/`. If it sat in `application/{domain}/` it would import a controller,
-and application would depend on controllers. `application/` holds plain `@Injectable()` use case
-classes only; the route module registers them as providers:
+This is the NestJS layout of the general rules in Part 1 of `SKILL.md`. A Nest module must declare its
+controller and its providers together, so `{domain}.module.ts`, `{domain}.controller.ts` and `dto/`
+sit in `application/{domain}/` next to the use cases, and there is no `controllers/` folder. Here,
+unlike the general rule, the HTTP code follows the business domain one to one.
+
+The project's `.groundwork/layers` says `framework=nestjs`, and the layer check then treats
+`*.controller.ts`, `*.module.ts` and `dto/` as the module's **HTTP files**:
+
+- they may import the other files of their module (the controller calls the use case, the DTO maps
+  the use case's types, the module lists both);
+- from infrastructure they may import only `infrastructure/http/` (a guard for `@UseGuards`);
+- use case files keep every application rule: they never import an HTTP file or another use case
+  file of their module, and they may use any part of infrastructure.
 
 ```
-controllers/routes/member/member.module.ts
-    controllers: [MemberController]
-    providers:   [MemberUsecase, InvitationUsecase]     ← imported from application/member/
+application/member/member.module.ts
+    controllers: [MemberController]                     ← ./member.controller.js
+    providers:   [MemberUsecase, InvitationUsecase]     ← ./member.usecase.js, ./invitation.usecase.js
 ```
 
 Repositories and port implementations come from `@Global()` modules in `infrastructure/`, imported
-once in `app.module.ts`. No route module imports `DatabaseModule` or a provider module, so
-`controllers/routes` never imports `infrastructure/`.
+once in `app.module.ts`. No domain module imports `DatabaseModule` or a provider module, so the HTTP
+files never import repositories.
 
 ### Imports and modules
 
@@ -91,7 +99,7 @@ with `tsc` and runs every `*.test.js`. Ports are replaced by stand-ins that beha
 | Use case file / class | `{domain}.usecase.ts` / `{Domain}Usecase` | `member.usecase.ts` / `MemberUsecase` |
 | Use case error | `{Domain}Error` with a `kind`, in the use case file | `MemberError('last_owner')` |
 | Controller | `{domain}.controller.ts` / `{Domain}Controller` | `member.controller.ts` |
-| Route module | `{domain}.module.ts` / `{Domain}Module`, in `controllers/routes/{domain}/` | `MemberModule` |
+| Domain module | `{domain}.module.ts` / `{Domain}Module`, in `application/{domain}/` | `MemberModule` |
 | DTO file / classes | `{domain}.dto.ts` / `{Action}{Resource}Request`, `...Response` | `InviteMemberRequest` |
 | Entity | `{table}.entity.ts` / `{Resource}Entity` | `member.entity.ts` / `MemberEntity` |
 | Repository | `{table}.repository.ts` / `{Resource}Repository` | `MemberRepository` |
@@ -165,8 +173,8 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 import { MemberEntity } from '../entities/member.entity.js';
 
-// Extends Repository<T>: create/save/find come for free. Add a method only for a query the base
-// class can't express. Queries only: no business rules.
+// Extends Repository<T>: create/save/findOne/update come for free, and use cases call them directly.
+// Add a method only for a query the base class can't express clearly. Queries only: no business rules.
 @Injectable()
 export class MemberRepository extends Repository<MemberEntity> {
   constructor(dataSource: DataSource) {
@@ -214,11 +222,11 @@ export class MemberUsecase {
 }
 ```
 
-### DTO (`controllers/dto/member.dto.ts`)
+### DTO (`application/member/dto/member.dto.ts`)
 
 ```typescript
 import { IsUUID } from 'class-validator';
-import { MemberView } from '../../application/member/member.usecase.js';
+import { MemberView } from '../member.usecase.js';
 
 export class SuspendMemberParams {
   @IsUUID() organizationId!: string;
@@ -236,14 +244,16 @@ export class MemberResponse {
 }
 ```
 
-### Controller (`controllers/routes/member/member.controller.ts`)
+### Controller (`application/member/member.controller.ts`)
 
 ```typescript
-import { ConflictException, Controller, ForbiddenException, NotFoundException, Param, Post } from '@nestjs/common';
-import { MemberError, MemberUsecase } from '../../../application/member/member.usecase.js';
-import { MemberResponse, SuspendMemberParams } from '../../dto/member.dto.js';
+import { ConflictException, Controller, ForbiddenException, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
+import { UserGuard } from '../../infrastructure/http/guards/user.guard.js'; // infrastructure/http: allowed
+import { MemberResponse, SuspendMemberParams } from './dto/member.dto.js';
+import { MemberError, MemberUsecase } from './member.usecase.js';
 
 @Controller('organizations/:organizationId/members')
+@UseGuards(UserGuard)
 export class MemberController {
   constructor(private readonly members: MemberUsecase) {}
 
@@ -265,12 +275,12 @@ export class MemberController {
 }
 ```
 
-### Route module (`controllers/routes/member/member.module.ts`)
+### Domain module (`application/member/member.module.ts`)
 
 ```typescript
 import { Module } from '@nestjs/common';
-import { MemberUsecase } from '../../../application/member/member.usecase.js';
 import { MemberController } from './member.controller.js';
+import { MemberUsecase } from './member.usecase.js';
 
 @Module({
   controllers: [MemberController],
@@ -279,8 +289,7 @@ import { MemberController } from './member.controller.js';
 export class MemberModule {}
 ```
 
-Register `MemberModule` in `app.module.ts`. `app.module.ts` and `main.ts` are the only files outside
-`controllers/` that may import from it.
+Register `MemberModule` in `app.module.ts`.
 
 ---
 
@@ -291,8 +300,8 @@ Register `MemberModule` in `app.module.ts`. `app.module.ts` and `main.ts` are th
    new external dependency; import the factory module once in `app.module.ts`.
 3. `application/{domain}/{domain}.usecase.ts`: own input/output/error types, business rules,
    repositories and port tokens injected.
-4. `controllers/dto/{domain}.dto.ts`, `controllers/routes/{domain}/{domain}.controller.ts` and
-   `{domain}.module.ts`; register the module in `app.module.ts`.
+4. `application/{domain}/dto/{domain}.dto.ts`, `{domain}.controller.ts` and `{domain}.module.ts` in
+   the same folder; register the module in `app.module.ts`.
 5. `{domain}.usecase.test.ts` next to the use case (ports replaced by stand-ins that behave like the
    real thing) and an HTTP test under `test/`.
 6. Run `scripts/check-layers.sh`.
@@ -305,9 +314,12 @@ Register `MemberModule` in `app.module.ts`. `app.module.ts` and `main.ts` are th
 |---|---|
 | `DataSource`, query builder or raw SQL in a `*.usecase.ts` | Move it into a repository under `infrastructure/database/repositories/` |
 | Business `if/else` in a controller | Move it to the use case |
-| A controller or route module importing from `infrastructure/` | Inject the use case; repositories reach use cases through the global `DatabaseModule` |
+| A controller, DTO or domain module importing from `infrastructure/` outside `infrastructure/http/` | Inject the use case; repositories reach use cases through the global `DatabaseModule` |
+| A use case importing its controller, DTO or module | The arrow goes the other way: HTTP files use the use case |
 | A use case importing another domain's use case, or another use case file of its own domain | Move the shared part to `shared/` (rule) or `infrastructure/` (query, client), or duplicate it |
-| `{domain}.module.ts` placed in `application/` | Move it to `controllers/routes/{domain}/` |
+| A guard, middleware or filter outside `infrastructure/http/` | Move it to `infrastructure/http/guards/` or `infrastructure/http/middleware/` |
+| A use case wrapping `findOne`/`update` in a repository method only to give it a business name | Call the repository's `findOne`/`update` from the use case |
+| `setTimeout`/`sleep` or `new Date()` in a test | Inject the `Clock` from `common/clock.ts`; await the completion signal |
 | A use case returning an entity or a DTO | Return the use case's own type; the controller maps it to a DTO |
 | A vendor SDK (AWS, Stripe, Keycloak…) imported outside `infrastructure/` | Put it behind a port in `common/ports/` with an implementation in `infrastructure/{dep}/` |
 | A use case injecting a concrete provider class instead of the port token | Inject the token with `@Inject(TOKEN)` |

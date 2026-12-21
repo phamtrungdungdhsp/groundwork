@@ -3,8 +3,9 @@
 # Works on a throwaway copy of the source; the real project is never changed.
 #
 # For each case it plants one forbidden import in a fresh copy and expects the check to fail:
-#   routes → infrastructure, application module → another module, vendor name outside infrastructure,
-#   and (TypeScript) routes → infrastructure through the `src/` alias.
+#   routes (NestJS: a controller) → infrastructure outside infrastructure/http, application module →
+#   another module, vendor name outside infrastructure, a cycle between two infrastructure folders,
+#   and (TypeScript) the first case again through the `src/` alias.
 # It first checks the untouched copy passes, so a failure here is about the check, not the project.
 #
 # Usage: scripts/test-check-layers.sh      Exit: 0 every case caught, 1 otherwise.
@@ -16,6 +17,7 @@ config="$root/.groundwork/layers"
 language="$(awk -F= '$1 ~ /^[ \t]*language[ \t]*$/ { v = $2; sub(/#.*/, "", v); gsub(/[ \t]/, "", v); print v }' "$config")"
 src="$(awk -F= '$1 ~ /^[ \t]*src[ \t]*$/ { v = $2; sub(/#.*/, "", v); gsub(/[ \t]/, "", v); print v }' "$config")"
 src="${src:-src}"
+framework="$(awk -F= '$1 ~ /^[ \t]*framework[ \t]*$/ { v = $2; sub(/#.*/, "", v); gsub(/[ \t]/, "", v); print v }' "$config")"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -51,8 +53,8 @@ add_vendor() { # add a made-up vendor name to the copy's config
 case "$language" in
   rust)
     fresh
-    put "$S/controllers/routes/zz_probe/zz_probe_route.rs" 'use crate::infrastructure::database;'
-    expect_caught "routes → infrastructure"
+    put "$S/controllers/zz_probe/routes/zz_probe_route.rs" 'use crate::infrastructure::database;'
+    expect_caught "routes → infrastructure outside infrastructure/http"
 
     fresh
     put "$S/application/zz_alpha/mod.rs" 'pub mod zz_alpha_usecase;'
@@ -64,15 +66,25 @@ case "$language" in
     fresh; add_vendor
     put "$S/shared/zz_probe.rs" 'pub const GATEWAY: &str = "AcmePay";'
     expect_caught "vendor name outside infrastructure"
-    ;;
-  typescript)
-    fresh
-    put "$S/controllers/routes/zz-probe/zz-probe.controller.ts" "import { DatabaseModule } from '../../../infrastructure/database/database.module';"
-    expect_caught "routes → infrastructure"
 
     fresh
-    put "$S/controllers/routes/zz-probe/zz-probe.controller.ts" "import { DatabaseModule } from 'src/infrastructure/database/database.module';"
-    expect_caught "routes → infrastructure through the src/ alias"
+    put "$S/infrastructure/zz_alpha/mod.rs" 'use crate::infrastructure::zz_beta;'
+    put "$S/infrastructure/zz_beta/mod.rs" 'use crate::infrastructure::zz_alpha;'
+    expect_caught "sibling cycle between two infrastructure folders"
+    ;;
+  typescript)
+    if [[ "$framework" == "nestjs" ]]; then
+      probe="application/zz-probe/zz-probe.controller.ts"; up="../.."; what="controller"
+    else
+      probe="controllers/zz-probe/routes/zz-probe.controller.ts"; up="../../.."; what="routes"
+    fi
+    fresh
+    put "$S/$probe" "import { DatabaseModule } from '$up/infrastructure/database/database.module.js';"
+    expect_caught "$what → infrastructure outside infrastructure/http"
+
+    fresh
+    put "$S/$probe" "import { DatabaseModule } from 'src/infrastructure/database/database.module.js';"
+    expect_caught "$what → infrastructure through the src/ alias"
 
     fresh
     put "$S/application/zz-alpha/zz-alpha.usecase.ts" "import { Beta } from '../zz-beta/zz-beta.usecase';"
@@ -82,6 +94,11 @@ case "$language" in
     fresh; add_vendor
     put "$S/shared/zz-probe.ts" "export const gateway = 'AcmePay';"
     expect_caught "vendor name outside infrastructure"
+
+    fresh
+    put "$S/infrastructure/zz-alpha/zz-alpha.ts" "import { Beta } from '../zz-beta/zz-beta.js';"
+    put "$S/infrastructure/zz-beta/zz-beta.ts" "import { Alpha } from '../zz-alpha/zz-alpha.js';"
+    expect_caught "sibling cycle between two infrastructure folders"
     ;;
   *)
     echo "test-check-layers: language '$language' is not supported" >&2; exit 1 ;;

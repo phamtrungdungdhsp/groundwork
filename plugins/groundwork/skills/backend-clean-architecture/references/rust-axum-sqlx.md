@@ -17,17 +17,15 @@ src/
 │       ├── mod.rs
 │       └── {dep}.rs           # trait for one external dependency (mail, vault, queue, other service)
 ├── controllers/
-│   ├── mod.rs                 # build the Router, apply middleware
-│   ├── dto/
-│   │   ├── mod.rs
-│   │   └── {domain}_dto.rs    # request/response structs + conversions from use case types
-│   ├── guards/                # auth extractors, per-route caller allowlists
-│   ├── middleware/
-│   └── routes/
-│       ├── mod.rs
-│       └── {domain}/
-│           ├── mod.rs         # routes() for this domain
-│           └── {domain}_route.rs
+│   ├── mod.rs                 # build the Router: merge each group's router(), apply middleware
+│   └── {group}/               # one API group, named freely (checkout, admin, webhook); not one module
+│       ├── mod.rs             # pub mod dto; pub mod routes;
+│       ├── routes/            # always a folder, even with one file
+│       │   ├── mod.rs         # router() for this group
+│       │   └── {name}_route.rs
+│       └── dto/               # always a folder, even with one file
+│           ├── mod.rs
+│           └── {name}_dto.rs  # request/response structs + conversions from use case types
 ├── application/
 │   ├── mod.rs
 │   └── {domain}/              # one business domain, e.g. member, asset, policy, grant, session
@@ -39,6 +37,10 @@ src/
 │   └── {rule}.rs              # business logic or view types several domains need
 └── infrastructure/
     ├── mod.rs
+    ├── http/                  # HTTP tools; the only part of infrastructure routes may use
+    │   ├── mod.rs
+    │   ├── guards/            # auth extractors, per-route caller allowlists (CurrentUser lives here)
+    │   └── middleware/        # tower layers: tracing, request ids, limits
     ├── database/
     │   ├── mod.rs             # pool, migrations runner
     │   ├── migrations/        # NNNN_description.sql
@@ -114,7 +116,10 @@ impl<'a> MemberUsecase<'a> {
 }
 ```
 
-### Route handler (`controllers/routes/{domain}/{domain}_route.rs`)
+### Route handler (`controllers/{group}/routes/{name}_route.rs`)
+
+Here the group is `organization` (the organization admin API); it calls the `member` module, and
+could call others.
 
 ```rust
 use axum::{extract::{Path, State}, http::StatusCode, Json};
@@ -123,8 +128,8 @@ use uuid::Uuid;
 use crate::application::member::member_usecase::{MemberError, MemberUsecase, SuspendMember};
 use crate::common::app_state::AppState;
 use crate::common::response::ErrorResponse;
-use crate::controllers::dto::member_dto::MemberResponse;
-use crate::controllers::guards::user::CurrentUser;
+use crate::controllers::organization::dto::member_dto::MemberResponse;
+use crate::infrastructure::http::guards::user::CurrentUser; // infrastructure/http: allowed
 
 pub async fn suspend_handler(
     State(state): State<AppState>,
@@ -144,7 +149,7 @@ pub async fn suspend_handler(
 
 > No business `if/else` here: map input, call the use case, map the result.
 
-### DTO (`controllers/dto/{domain}_dto.rs`)
+### DTO (`controllers/{group}/dto/{name}_dto.rs`)
 
 ```rust
 use serde::Serialize;
@@ -245,7 +250,7 @@ pub async fn run_safety_net(state: AppState, every: Duration) {
 2. Add the method (and its input/output/error types) to `application/{domain}/{domain}_usecase.rs`, or to a sub-group file in that module.
 3. Need the DB → a repository method in `infrastructure/database/repositories/`; need an outside service → a port in `common/ports/` and an implementation + factory in `infrastructure/{dep}/`.
 4. Need a business rule another domain has → `shared/`.
-5. Expose it: DTOs in `controllers/dto/{domain}_dto.rs`, a handler in `controllers/routes/{domain}/{domain}_route.rs`, the route in its `mod.rs`, with its guard.
+5. Expose it in the API group it belongs to (an existing one, or a new `controllers/{group}/`): DTOs in `controllers/{group}/dto/`, a handler in `controllers/{group}/routes/`, the route in that folder's `router()`, with its guard from `infrastructure/http/guards/`.
 6. Run the layer-check script.
 
 ---
@@ -259,7 +264,11 @@ pub async fn run_safety_net(state: AppState, every: Duration) {
 | Business `if/else` in `_route.rs` | Move to the use case |
 | A module named after an action or a caller (`revoke/`, `lease/`, `policy_source/`) | Fold into its domain module |
 | One use case module (or file) importing another | Move the shared part to `shared/` (business) or `infrastructure/` (technical), or duplicate it |
-| Use case importing `controllers::dto` or returning a DB model | Use the use case's own types; convert in the DTO with `From` |
+| Use case importing `controllers` or returning a DB model | Use the use case's own types; convert in the DTO with `From` |
+| A route using `infrastructure::database` or a port implementation | Call a use case; from infrastructure a route uses only `infrastructure::http` |
+| One API group importing another | Move what they share to `common/` or `application/` |
+| Guard or middleware in `controllers/` | `infrastructure/http/guards/` or `infrastructure/http/middleware/` |
+| `tokio::time::sleep` or `SystemTime::now()` in a test | Inject the `Clock` from `common/clock.rs`; wait on the completion signal |
 | Domain error enums in `common/error.rs` | Keep them in the use case file; `common/error.rs` only for app-wide errors |
 | Vendor SDK, HTTP client or crypto called in `application/` | Put it behind a port in `common/ports/`, implement in `infrastructure/` |
 | Vendor name outside `infrastructure/` | Move it; the layer check should fail on it |

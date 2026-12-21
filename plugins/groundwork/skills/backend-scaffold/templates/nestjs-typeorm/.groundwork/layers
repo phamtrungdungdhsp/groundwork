@@ -1,5 +1,7 @@
 # Layer check config, read by scripts/check-layers.sh and the groundwork hook.
 language=typescript
+# NestJS: controller, module and dto/ live in application/<domain>/ (see ARCHITECTURE.md).
+framework=nestjs
 src=src
 # Names allowed only under src/infrastructure/ (space separated, any case, comments included).
 # Add every vendor you integrate (e.g. stripe keycloak).

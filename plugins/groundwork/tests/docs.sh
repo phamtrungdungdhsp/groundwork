@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Checks on the skill texts and manifests, for test plan
-# plans/2026-12-21-0857-backend-architecture-and-scaffold-test-plan.md (Tasks 1, 2 and 7).
+# Checks on the skill texts and manifests.
+#   1_x, 2_x, 7_1   test plan plans/2026-12-21-0857-backend-architecture-and-scaffold-test-plan.md (Tasks 1, 2, 7)
+#   n1_x, n5_1, n6_6  test plan plans/2026-12-21-1024-controllers-by-domain-and-sibling-cycles-test-plan.md
 # Run: bash plugins/groundwork/tests/docs.sh [test-id ...]   e.g. docs.sh 1_1 2_2
 set -u
 
@@ -17,30 +18,27 @@ need() { # need DESCRIPTION COMMAND...: run COMMAND, record DESCRIPTION when it 
 has()   { grep -qiE -- "$2" "$1"; }
 lacks() { ! grep -qiE -- "$2" "$1"; }
 
-# 1.1 Skill nằm trong plugin, đúng bản 16/12
+# 1.1 Skill nằm trong plugin
+# 1.C1 (plan 2026-12-21-1024): Part 1 and the Rust reference were rewritten, so the comparison with
+#       the 16/12 copy is gone; their content is checked by n1_1 to n1_3.
 t_1_1() {
   need "SKILL.md exists" test -f "$SKILL_DIR/SKILL.md"
   need "rust reference exists" test -f "$SKILL_DIR/references/rust-axum-sqlx.md"
   need "nestjs reference exists" test -f "$SKILL_DIR/references/nestjs-typeorm.md"
   need "frontmatter name" has "$SKILL_DIR/SKILL.md" '^name: backend-clean-architecture$'
-  if [ -d "$SOURCE_DIR" ]; then
-    need "rust reference identical to the 16/12 copy" cmp -s "$SKILL_DIR/references/rust-axum-sqlx.md" "$SOURCE_DIR/references/rust-axum-sqlx.md"
-    # Part 1 (the rules) must be unchanged: everything from "## Part 1" up to "## Part 2".
-    part1() { awk '/^## Part 1/{on=1} /^## Part 2/{on=0} on' "$1"; }
-    need "Part 1 rules identical to the 16/12 copy" cmp -s <(part1 "$SKILL_DIR/SKILL.md") <(part1 "$SOURCE_DIR/SKILL.md")
-  else
-    WHY="${WHY}    - source copy $SOURCE_DIR not found (set GROUNDWORK_SOURCE_SKILL)\n"
-  fi
 }
 
 # 1.2 Reference NestJS theo 5 tầng
+# 1.C2 (plan 2026-12-21-1024): no controllers/ folder; the module lives in application/{domain}/,
+#       guards and middleware in infrastructure/http/.
 t_1_2() {
   local f="$SKILL_DIR/references/nestjs-typeorm.md"
   need "nestjs reference exists" test -f "$f"
-  for d in 'common/' 'ports/' 'controllers/' 'routes/' 'dto/' 'guards/' 'middleware/' 'application/' 'shared/' 'infrastructure/'; do
+  for d in 'common/' 'ports/' 'application/' 'dto/' 'shared/' 'infrastructure/' 'http/' 'guards/' 'middleware/'; do
     need "tree has $d" has "$f" "[├└]── ${d}"
   done
-  need "module file lives under controllers/routes/<domain>/" has "$f" 'controllers/routes/\{?domain\}?/.*\.module\.ts|\{domain\}\.module\.ts.*controllers/routes'
+  need "tree has no controllers/" lacks "$f" '[├└]── controllers/'
+  need "module file lives in application/{domain}/" has "$f" 'application/\{domain\}/.*\.module\.ts|\{domain\}\.module\.ts.*application/\{domain\}'
   need "port + provider factory with <DEP>_PROVIDER" has "$f" '_PROVIDER'
   need "no 'not yet updated'" lacks "$f" 'not yet updated'
   need "no modules/ folder" lacks "$f" '[├└]── modules/'
@@ -99,7 +97,91 @@ t_7_1() {
   need "README: removing the separately installed skill" has "$ROOT/README.md" '~/\.claude/skills/backend-clean-architecture'
 }
 
-ALL=(1_1 1_2 1_3 2_1 2_2 2_3 7_1)
+
+# ---- plan 2026-12-21-1024 -----------------------------------------------------------------------
+
+part1() { awk '/^## Part 1/{on=1} /^## Part 2/{on=0} on' "$1"; }
+# general_before_framework FILE: the general rules come before the per-framework section.
+general_before_framework() {
+  local g f
+  g="$(grep -niE '^#+ .*(general|the idea|ideas)' "$1" | head -1 | cut -d: -f1)"
+  f="$(grep -niE '^#+ .*(per framework|by framework|framework)' "$1" | head -1 | cut -d: -f1)"
+  [ -n "$g" ] && [ -n "$f" ] && [ "$g" -lt "$f" ]
+}
+
+# 1.1 Skill trình bày ý tưởng chung trước, framework sau
+t_n1_1() {
+  local f="$SKILL_DIR/SKILL.md" p1="$WORKDIR/part1.md"
+  part1 "$f" > "$p1"
+  need "general rules before the per-framework section" general_before_framework "$p1"
+  need "API groups are not tied 1:1 to application modules" has "$p1" 'group.*(not|never).*(1:1|one-to-one|one to one|match|tied)|(not|never) (tied|mapped|matched).*(application )?module'
+  need "one group may call use cases of several modules" has "$p1" 'several (application )?modules|more than one (application )?module'
+  need "guards and middleware are HTTP tools in infrastructure/http/" has "$p1" 'infrastructure/http/'
+  need "the only exception: routes/controllers use only infrastructure/http/" has "$p1" 'only (exception|infrastructure/http)'
+  need "Rust: controllers/<group>/{routes,dto}/, always folders" has "$p1" 'controllers/(<group>|\{group\})/'
+  need "always folders, even with one file" has "$p1" 'always (a )?folders?|even (with|for) (one|a single) file'
+  need "NestJS: controller, module and dto/ in application/<domain>/" has "$p1" 'nestjs.*application/(<domain>|\{domain\})|application/(<domain>|\{domain\}).*nestjs'
+  need "no flat controllers/routes|dto|guards|middleware" lacks "$p1" 'controllers/(routes|dto|guards|middleware)'
+  need "no deslop" lacks "$f" 'deslop'
+}
+
+# 1.2 Skill giải thích quan điểm và các quy tắc mới
+t_n1_2() {
+  local f="$SKILL_DIR/SKILL.md"
+  need "application answers why" has "$f" 'application.*(why|"why")'
+  need "infrastructure answers what to do with this object" has "$f" 'what to do with (this|the|an) object'
+  need "payment example: wallet repository, payment provider, update the balance" has "$f" 'wallet.*payment provider|payment provider.*wallet'
+  need "use cases may call findOne/update directly" has "$f" 'findOne'
+  need "don't wrap ORM calls in business-named methods" has "$f" "(don't|do not|never) wrap"
+  need "infrastructure may use infrastructure one way (mail -> database)" has "$f" 'mail.*database'
+  need "no sibling cycles, long ones included" has "$f" 'cycle'
+  need "cycles of any length" has "$f" 'a → b → c → a|A → B → C → A|any length|longer'
+  need "tests don't sleep or read the real clock" has "$f" 'sleep'
+  need "inject a Clock" has "$f" 'Clock'
+  need "AppState is a plain container" has "$f" 'AppState.*(container|public)'
+}
+
+# 1.3 Hai reference theo cấu trúc mới
+t_n1_3() {
+  local r="$SKILL_DIR/references/rust-axum-sqlx.md" n="$SKILL_DIR/references/nestjs-typeorm.md"
+  need "rust: controllers/{group}/routes|dto in the tree" has "$r" '[├└]── \{group\}/'
+  need "rust: routes/ under the group" has "$r" '[├└]── routes/'
+  need "rust: infrastructure/http in the tree" has "$r" '[├└]── http/'
+  need "rust: no flat controllers/routes or controllers/dto paths" lacks "$r" 'controllers/(routes|dto|guards|middleware)/'
+  need "nestjs: application/{domain}/{domain}.controller.ts" has "$n" '\{domain\}\.controller\.ts'
+  need "nestjs: no controllers/ paths" lacks "$n" 'controllers/(routes|dto|guards|middleware)'
+  need "nestjs: Repository<Entity>" has "$n" 'extends Repository<'
+  need "nestjs: framework=nestjs" has "$n" 'framework=nestjs'
+}
+
+# 5.1 Ví dụ Placement và README theo cấu trúc mới
+t_n5_1() {
+  local wp="$PLUGIN/skills/writing-plans/SKILL.md" rd="$ROOT/README.md"
+  need "Placement example names an API group in controllers" has "$wp" 'controllers/[a-z]+/|API group'
+  need "Placement example names a guard in infrastructure/http" has "$wp" 'infrastructure/http'
+  need "writing-plans has no flat controllers/ paths" lacks "$wp" 'controllers/(routes|dto|guards|middleware)'
+  need "README: API groups" has "$rd" 'API group'
+  need "README: infrastructure/http" has "$rd" 'infrastructure/http'
+  need "README: sibling cycles" has "$rd" 'cycle'
+  need "README has no flat controllers/ paths" lacks "$rd" 'controllers/(routes|dto|guards|middleware)'
+}
+
+# 6.6 Skill hướng dẫn đối chiếu và ghi ngoại lệ
+t_n6_6() {
+  local bs="$PLUGIN/skills/backend-scaffold/SKILL.md" ca="$SKILL_DIR/SKILL.md"
+  need "scaffold: an existing project is audited, nothing generated" has "$bs" 'scaffold\.sh --audit'
+  need "scaffold: suggest each mismatch to the user" has "$bs" 'suggest'
+  need "scaffold: exception= only for what the user keeps" has "$bs" 'exception=.*(keep|decline|doesn.t want|does not want)|(keep|decline|doesn.t want|does not want).*exception='
+  need "scaffold: tell the user what was written" has "$bs" 'tell the user'
+  need "scaffold: accepted fixes go through the groundwork chain" has "$bs" 'feature-development|groundwork chain'
+  need "architecture: exception= is a temporary exception" has "$ca" 'exception=.*temporary|temporary.*exception='
+  need "architecture: new code still follows the rules" has "$ca" 'new code'
+  need "architecture: don't raise it again on every edit" has "$ca" "(don't|do not|never) (raise|repeat|mention)"
+  need "architecture: to clean up, remove the line and fix the code" has "$ca" 'remove the (exception= )?line|delete the (exception= )?line'
+}
+
+WORKDIR="$(mktemp -d)"; trap 'rm -rf "$WORKDIR"' EXIT
+ALL=(1_1 1_2 1_3 2_1 2_2 2_3 7_1 n1_1 n1_2 n1_3 n5_1 n6_6)
 for id in "${@:-${ALL[@]}}"; do
   WHY=""
   "t_$id"
