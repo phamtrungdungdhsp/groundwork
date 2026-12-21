@@ -77,6 +77,8 @@ Task order: Task 1 → Task 2 → ... (one line, only if dependencies aren't a s
 
 **Database:** (only when this task touches a change listed above) the D-numbers, each marked creates / reads / writes / relies on.
 
+**Placement:** (only for backend code) where the work lands: the application module (a business noun), the layer of each piece (route, use case, shared rule, repository, port and its implementations), and any new port or route. Not function names.
+
 **Contract:** (only when this task creates or changes something other code/people will call) the input/output shape of that boundary.
 
 **Decisions:** (only when the task involves a real technical choice: talking to another service, deferred or repeated work, where state lives, failure handling, a new dependency, a rejected alternative) one line each: the choice, the reason, and the alternative that was rejected.
@@ -154,6 +156,17 @@ Do it when the plan changes something that already exists: the type, format or m
 - **Existing data.** For every store the change touches, not only the database, say whether existing data is safe, needs moving, or needs a transition path. New routing or a new key format can make stored data unreachable without a single row changing.
 
 Keep the section to what the search actually found. An empty check is fine and leaves the section out; a padded one hides the rows that matter.
+
+### Writing a task's Placement
+
+Where code goes is a decision as real as the mechanism, and the cheapest time to correct it is before the code exists: a rule written into a route handler, or a new module named after one action, is easy to spot in two lines of a plan and tedious to move later. For backend work, follow `backend-clean-architecture` (or the project's own layer rules, which win where they differ) and say, in plain words, the module, layer, port and route each task touches:
+
+> **Placement:** application module `invoice` (new use case file `invoice_usecase`), port `mail` in common with `smtp` and `log` implementations in infrastructure, route `invoice` in controllers. The overdue rule goes in `shared/` because `reminder` needs it too.
+
+- The module is the business noun the work is about (`invoice`, `member`), never an action (`send`, `cleanup`) or a caller. Put new work in the existing module of its domain.
+- Name each new port, repository and route. A repository for the service's own database needs no port; any other outside dependency does.
+- Stay at the level of folders and files, not function names or signatures.
+- Leave the field out for work that has no backend code (docs, config, frontend).
 
 ### Writing a task's Contract
 

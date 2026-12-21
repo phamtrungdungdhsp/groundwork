@@ -42,7 +42,7 @@ Talk like a colleague at the next desk, in everyday plain language. The user sho
 
 This skill changes how the plan and test plan get written, not what goes in them. What goes in each section, field and test case is defined once, in `writing-plans` and `writing-test-plan`, and applies here unchanged. Read both before Phase 2 and follow them as you draft each piece:
 
-- **Plan sections and task fields** (Scenario, Goal, Depends on, Database, Contract, Decisions, Rules, Workflow) and how to write each: `writing-plans`, "Structure" and its "Writing ..." sections.
+- **Plan sections and task fields** (Scenario, Goal, Depends on, Database, Placement, Contract, Decisions, Rules, Workflow) and how to write each: `writing-plans`, "Structure" and its "Writing ..." sections.
 - **Checking boundaries** (Repos and services, the Impact section): `writing-plans`, "Checking boundaries".
 - **Concurrency and data integrity:** `writing-plans`, "Flag concurrency and data-integrity decisions while planning". Raise it only when a task has one of those shapes.
 - **Test cases** (format, choosing cases, cases from the Approach and from boundaries, merging): `writing-test-plan`.
@@ -77,6 +77,8 @@ For each task, in order:
 **3a. The task itself.** Ask the user what the task does and let them talk. Turn it into the task fields from `writing-plans`, and fill the gaps with your own proposal, marked as yours so they can tell which lines are theirs. Only include a field that applies.
 
 The Scenario is the user's story when they have one: ask "can you give me one real example of this happening?" and reuse the plan's example. If you propose one yourself, mark it as yours, and `[confirm]` when unsure the flow works that way. If an Impact row points at this task, make sure the task covers it. When a real trade-off comes up in Decisions, give two or three options with a recommendation and let the user pick.
+
+For backend work, agree the task's Placement too (module, layer, port, route, as `writing-plans` describes, following `backend-clean-architecture` or the project's own layer rules). Propose it yourself in one line when the user hasn't thought about it: "the reminder rule goes in the `invoice` module, and the email goes through a `mail` port, OK?".
 
 When the user agrees the task, write it into the plan file, and update the Database changes and Impact sections if it created or used something there.
 

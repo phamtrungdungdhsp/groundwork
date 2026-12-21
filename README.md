@@ -2,7 +2,7 @@
 
 A personal Claude Code and Codex skill kit for programming work — built to replace the `superpowers` plugin.
 
-Six skills chained together, a second entry point (`pair-development`) for when you'd rather plan together, plus three standalone skills for when you need them.
+Six skills chained together, a second entry point (`pair-development`) for when you'd rather plan together, three standalone skills for when you need them, and two for backend work: the layer rules (`backend-clean-architecture`) and a scaffold for new services (`backend-scaffold`).
 
 [![groundwork: how it works](https://img.youtube.com/vi/abc123XYZ/maxresdefault.jpg)](https://youtu.be/YPFJvc5Wbc8)
 ## The chain
@@ -22,6 +22,8 @@ These aren't part of the main chain. Claude can start `pair-planning` and `role-
 
 - `/groundwork:pair-planning` — an alternative to the `discovery` → `writing-plans` → `writing-test-plan` steps, for when you want to shape the plan yourself. You talk the problem through with Claude, then say what the tasks are, what each does and which test cases it needs. Claude acts as a peer: it gives its own view, drafts one piece when you're unsure, and writes each agreed piece straight into the plan and test plan files, without rewriting what you already agreed. It follows the same content rules as `writing-plans` and `writing-test-plan` (it refers to them rather than copying them) and produces the same two files, so you approve once and `test-driven-development` and `verify-change` take over.
 - `/groundwork:course-correct` — for a small correction to work that already has a plan. Leaves the original plan and test plan untouched and writes a short correction plan and correction test plan that point back to them and cover only what changes. You approve the plan, then the test plan, and then implementation and verification run on their own, the same as `feature-development`.
+- `backend-clean-architecture` — the layer rules for backend code (`common / controllers / application / shared / infrastructure`, application modules by business domain, ports for outside dependencies), with references for Rust + Axum + SQLx and NestJS + TypeORM. `writing-plans` and `pair-planning` use it for each task's **Placement** (module, layer, port, route), and `test-driven-development` places code by it and runs the project's layer check after each task. A project's own `ARCHITECTURE.md` or layer check wins where it differs.
+- `/groundwork:backend-scaffold` — creates the base of a new backend service (Rust + Axum + SQLx or NestJS + TypeORM) from fixed templates with `scaffold.sh`, not by writing files freehand: the five layers with no business module yet, a `health` route, database pool and migrations, strict lint, `Makefile`, CI, `ARCHITECTURE.md`, `CLAUDE.md`, `.groundwork/layers` and `scripts/check-layers.sh`. Before reporting done it builds, tests, runs the layer check and a negative test that plants forbidden imports and expects the check to catch each one. You add modules later, through the chain.
 - `/groundwork:role-play-testing` — picks the feature's user-facing flows from the plan and verification file (core flows first, flagging any never run end to end), plays the system's real actors through them against a running local or staging system with every service real, then writes a findings report that opens with a per-flow coverage table (`role-play-reports/<timestamp>-<slug>.md`). It reports only and never fixes anything.
 
 ## Enforcement (Claude Code only)
@@ -45,7 +47,9 @@ test-plan: plans/2026-08-26-1430-add-payment-retry-test-plan.md
 
 **Permissions.** A second `PreToolUse` hook (`permissions.sh`) saves permission prompts for routine steps and guards the shared branches. It lets these run without asking: `git add`, `commit`, `status`, `diff`, `log`, `show`, `fetch`, a `git push` to any branch that isn't protected, `gh pr create` / `view` / `list` / `status` / `checks` / `diff`, and reading files in a temp folder (`/tmp`, `/var/tmp`, `$TMPDIR`) with Read, Grep, Glob, `cat`, `grep`, `head`, `tail` and the like. A command is allowed only when every part of it (across `&&`, `;`, `|`) is on that list, with no redirection to a file and no command substitution other than the usual `"$(cat <<'EOF' ... EOF)"` commit message; anything else gets the normal prompt. It always blocks a push to a protected branch (`main`, `dev` and `staging`, or the space-separated list in `GROUNDWORK_PROTECTED_BRANCHES`), including `git push` with no branch while on one, `HEAD:main`, `:main`, `--all` and `--mirror`, so changes reach those branches through a pull request. `gh pr merge` is not allowed automatically. Set `GROUNDWORK_AUTO_ALLOW=0` to keep the push block and turn the allowing off.
 
-**Limits.** The hooks check the evidence, not the quality of the plan or the code, and not that the plan was approved (that is up to you in the conversation). The Bash check is a heuristic parser, not a sandbox: a determined workaround (an obscure command or interpreter, a file name built at runtime, a script stored elsewhere that writes the log) can get past it; the block message tells Claude never to change the log. The evidence check proves an excerpt came from a command's output, not that it was the right command for the case; and a result seen only in a browser has no log entry, so `verify-change` backs it with a command or marks it not verified. Everything needs `jq`; without it nothing is logged or checked, and the guard only refuses tool calls that name the log. You may want to add `plans/.groundwork-active` and `plans/.groundwork-log/` to your project's `.gitignore`. To end a chain by hand, delete the marker (`rm plans/.groundwork-active`). Tests for the hooks: `bash plugins/groundwork/hooks/tests/run.sh`.
+**Layer check.** A `PostToolUse` hook on Edit / Write / MultiEdit (`layers.sh`) runs the layer check after every edit of a file in the source folder of a project that has `.groundwork/layers` (projects made by `backend-scaffold` have one; add it by hand to an existing project to opt in). It runs the project's own `scripts/check-layers.sh` when there is one, otherwise the plugin's copy (`skills/backend-scaffold/scripts/check-layers.sh`), over the whole source folder. When the check fails, Claude is shown each violation (file, line, rule) and told to move the code to the right layer, not to loosen the check. With no `.groundwork/layers`, or for a file outside the source folder, it does nothing.
+
+**Limits.** The hooks check the evidence, not the quality of the plan or the code, and not that the plan was approved (that is up to you in the conversation). The Bash check is a heuristic parser, not a sandbox: a determined workaround (an obscure command or interpreter, a file name built at runtime, a script stored elsewhere that writes the log) can get past it; the block message tells Claude never to change the log. The evidence check proves an excerpt came from a command's output, not that it was the right command for the case; and a result seen only in a browser has no log entry, so `verify-change` backs it with a command or marks it not verified. Everything needs `jq`; without it nothing is logged or checked, and the guard only refuses tool calls that name the log. You may want to add `plans/.groundwork-active` and `plans/.groundwork-log/` to your project's `.gitignore`. To end a chain by hand, delete the marker (`rm plans/.groundwork-active`). Tests for the hooks: `bash plugins/groundwork/hooks/tests/run.sh`. Tests for the skill texts, the layer check and the scaffold: `bash plugins/groundwork/tests/docs.sh`, `bash plugins/groundwork/tests/check-layers.sh`, `bash plugins/groundwork/tests/scaffold.sh` (slow: builds a Rust and a NestJS project).
 
 ## Install on a new machine
 
@@ -67,6 +71,16 @@ codex plugin marketplace add phamtrungdungdhsp/groundwork
 Then open the Plugins directory in the Codex desktop app, choose the `groundwork` marketplace and install `groundwork`.
 
 The skills are shared: both tools read the same `plugins/groundwork/skills/` folder. Keep skill text tool-neutral (don't name Claude-only tools such as `AskUserQuestion` or the `Skill` tool). `disable-model-invocation: true` in the frontmatter of `course-correct` is a Claude Code setting that Codex may ignore.
+
+### Replacing a separately installed `backend-clean-architecture`
+
+From 0.12.0 the plugin ships `backend-clean-architecture`. If you installed it on its own before, remove that copy so the two don't compete:
+
+```bash
+rm -rf ~/.claude/skills/backend-clean-architecture
+```
+
+A copy synced from claude.ai (under `~/.claude/skills/synced/`) is removed from the claude.ai skill settings instead.
 
 ## Update after editing a skill
 
@@ -97,8 +111,10 @@ plugins/groundwork/
     permissions.sh                <- allows routine git/gh/temp reads, blocks pushes to main/dev/staging
     log.sh                        <- the command log
     check-evidence.sh             <- the evidence check on the verification file
+    layers.sh                     <- the layer check after each edit (projects with .groundwork/layers)
     lib.sh
     tests/run.sh
+  tests/                          <- docs.sh, check-layers.sh, scaffold.sh
   skills/
     feature-development/SKILL.md
     discovery/SKILL.md
@@ -110,6 +126,8 @@ plugins/groundwork/
     pair-planning/SKILL.md
     course-correct/SKILL.md
     role-play-testing/SKILL.md
+    backend-clean-architecture/   <- SKILL.md + references/ (rust-axum-sqlx, nestjs-typeorm)
+    backend-scaffold/             <- SKILL.md, scripts/ (scaffold.sh, check-layers.sh, test-check-layers.sh), templates/
 ```
 
 To add a new skill to the kit later: create `plugins/groundwork/skills/<name>/SKILL.md`, bump the `version` in `plugins/groundwork/.claude-plugin/plugin.json`, `plugins/groundwork/plugin.json` and `.claude-plugin/marketplace.json` (keep all three equal), commit, push, and run the update commands above on each machine.

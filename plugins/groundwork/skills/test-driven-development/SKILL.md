@@ -19,7 +19,12 @@ Before placing a single line of code, find out how *this* project is actually or
 
 - Existing top-level or per-module directories that already separate business logic from technical concerns (`application/`, `domain/`, `modules/*/application`, `infrastructure/`, `adapters/`, etc. — names vary a lot).
 - Any file that documents the convention directly — a `README`, `ARCHITECTURE.md`, contributing guide, or similar.
-- If a project-specific architecture skill or rule already exists (for example a `backend-clean-architecture`-style skill), follow it — this step is about finding ground truth, not overriding something the project already settled.
+- If a project-specific architecture skill or rule already exists, follow it — this step is about finding ground truth, not overriding something the project already settled.
+- For backend code, load `backend-clean-architecture` and the reference for the project's stack (Rust + Axum + SQLx, NestJS + TypeORM, ...), and place code by its rules and the task's Placement in the plan.
+
+The order when sources disagree: the project's own rules (its `ARCHITECTURE.md`, its layer check) win over `backend-clean-architecture`, which wins over the general heuristic in Step 2. Say so when you follow the project over the skill.
+
+**The layer check.** If the project has a layer check (`scripts/check-layers.sh`, usually with `.groundwork/layers`), run it when a task's tests are green. A task whose layer check fails is not done, even with every test green: move the code to the right layer, don't edit the check, its config or its vendor list.
 
 If the project is new and genuinely has no convention yet, propose one and confirm with the user before creating new top-level structure — don't silently invent a layout for someone else's project.
 
@@ -137,7 +142,7 @@ Stop and report only when:
 
 ## Before calling it ready for a pull request
 
-When every task is done and the plan is verified, check the work installs and builds from a clean checkout (a fresh worktree or clone of the branch, in every repo the work touched): no dependency pointing at a local path or tarball, no version that hasn't been published, no generated file that the build needs but isn't committed. Report anything that fails. Don't say it's ready for a pull request until this passes.
+When every task is done and the plan is verified, check the work installs and builds from a clean checkout (a fresh worktree or clone of the branch, in every repo the work touched): no dependency pointing at a local path or tarball, no version that hasn't been published, no generated file that the build needs but isn't committed. When the project has a layer check, it must pass in that clean checkout too. Report anything that fails. Don't say it's ready for a pull request until this passes.
 
 At the end, point the user to the verification file as the thing to review, and list any core flow that `verify-change` could only mark not verified.
 

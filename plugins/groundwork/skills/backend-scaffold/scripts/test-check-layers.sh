@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Negative test for scripts/check-layers.sh: proves the layer check still catches violations.
+# Works on a throwaway copy of the source; the real project is never changed.
+#
+# For each case it plants one forbidden import in a fresh copy and expects the check to fail:
+#   routes → infrastructure, application module → another module, vendor name outside infrastructure,
+#   and (TypeScript) routes → infrastructure through the `src/` alias.
+# It first checks the untouched copy passes, so a failure here is about the check, not the project.
+#
+# Usage: scripts/test-check-layers.sh      Exit: 0 every case caught, 1 otherwise.
+set -u
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+config="$root/.groundwork/layers"
+[[ -f "$config" ]] || { echo "test-check-layers: .groundwork/layers not found in $root" >&2; exit 1; }
+language="$(awk -F= '$1 ~ /^[ \t]*language[ \t]*$/ { v = $2; sub(/#.*/, "", v); gsub(/[ \t]/, "", v); print v }' "$config")"
+src="$(awk -F= '$1 ~ /^[ \t]*src[ \t]*$/ { v = $2; sub(/#.*/, "", v); gsub(/[ \t]/, "", v); print v }' "$config")"
+src="${src:-src}"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+pristine="$work/pristine"
+mkdir -p "$pristine/$(dirname "$src")"
+cp -R "$root/.groundwork" "$root/scripts" "$pristine/"
+cp -R "$root/$src" "$pristine/$src"
+
+missed=0
+fresh() { rm -rf "$work/case"; cp -R "$pristine" "$work/case"; C="$work/case"; S="$work/case/$src"; }
+put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
+expect_caught() { # expect_caught LABEL
+  local out rc
+  out="$(bash "$C/scripts/check-layers.sh" "$C" 2>&1)"; rc=$?
+  if [[ "$rc" -eq 1 ]]; then
+    echo "caught: $1"
+  else
+    echo "MISSED: $1 (check exit $rc)"; printf '%s\n' "$out" | sed 's/^/  /'; missed=1
+  fi
+}
+
+fresh
+if ! out="$(bash "$C/scripts/check-layers.sh" "$C" 2>&1)"; then
+  echo "test-check-layers: the project itself fails the layer check; fix that first:"; printf '%s\n' "$out"
+  exit 1
+fi
+
+add_vendor() { # add a made-up vendor name to the copy's config
+  awk '/^[ \t]*vendors[ \t]*=/ { sub(/#.*/, ""); print $0 " acmepay"; found = 1; next } { print } END { if (!found) print "vendors=acmepay" }' \
+    "$C/.groundwork/layers" > "$C/.groundwork/layers.new" && mv "$C/.groundwork/layers.new" "$C/.groundwork/layers"
+}
+
+case "$language" in
+  rust)
+    fresh
+    put "$S/controllers/routes/zz_probe/zz_probe_route.rs" 'use crate::infrastructure::database;'
+    expect_caught "routes → infrastructure"
+
+    fresh
+    put "$S/application/zz_alpha/mod.rs" 'pub mod zz_alpha_usecase;'
+    put "$S/application/zz_alpha/zz_alpha_usecase.rs" 'use crate::application::zz_beta::zz_beta_usecase::Beta;'
+    put "$S/application/zz_beta/mod.rs" 'pub mod zz_beta_usecase;'
+    put "$S/application/zz_beta/zz_beta_usecase.rs" 'pub struct Beta;'
+    expect_caught "application module → another module"
+
+    fresh; add_vendor
+    put "$S/shared/zz_probe.rs" 'pub const GATEWAY: &str = "AcmePay";'
+    expect_caught "vendor name outside infrastructure"
+    ;;
+  typescript)
+    fresh
+    put "$S/controllers/routes/zz-probe/zz-probe.controller.ts" "import { DatabaseModule } from '../../../infrastructure/database/database.module';"
+    expect_caught "routes → infrastructure"
+
+    fresh
+    put "$S/controllers/routes/zz-probe/zz-probe.controller.ts" "import { DatabaseModule } from 'src/infrastructure/database/database.module';"
+    expect_caught "routes → infrastructure through the src/ alias"
+
+    fresh
+    put "$S/application/zz-alpha/zz-alpha.usecase.ts" "import { Beta } from '../zz-beta/zz-beta.usecase';"
+    put "$S/application/zz-beta/zz-beta.usecase.ts" 'export class Beta {}'
+    expect_caught "application module → another module"
+
+    fresh; add_vendor
+    put "$S/shared/zz-probe.ts" "export const gateway = 'AcmePay';"
+    expect_caught "vendor name outside infrastructure"
+    ;;
+  *)
+    echo "test-check-layers: language '$language' is not supported" >&2; exit 1 ;;
+esac
+
+if [[ "$missed" -ne 0 ]]; then
+  echo "test-check-layers: the layer check missed a violation" >&2
+  exit 1
+fi
+echo "test-check-layers: every planted violation was caught"

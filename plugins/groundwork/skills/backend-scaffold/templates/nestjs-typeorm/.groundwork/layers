@@ -1,0 +1,6 @@
+# Layer check config, read by scripts/check-layers.sh and the groundwork hook.
+language=typescript
+src=src
+# Names allowed only under src/infrastructure/ (space separated, any case, comments included).
+# Add every vendor you integrate (e.g. stripe keycloak).
+vendors=

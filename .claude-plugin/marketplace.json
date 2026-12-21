@@ -8,8 +8,8 @@
     {
       "name": "groundwork",
       "source": "./plugins/groundwork",
-      "description": "Discovery -> writing-plans -> writing-test-plan -> test-driven-development workflow for programming, entry point feature-development",
-      "version": "0.11.0"
+      "description": "Discovery -> writing-plans -> writing-test-plan -> test-driven-development workflow for programming, entry point feature-development; clean architecture rules and a scaffold for new Rust and NestJS backends",
+      "version": "0.12.0"
     }
   ]
 }
