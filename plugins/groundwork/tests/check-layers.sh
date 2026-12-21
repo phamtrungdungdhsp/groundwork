@@ -3,6 +3,8 @@
 #   3_x   test plan plans/2026-12-21-0857-backend-architecture-and-scaffold-test-plan.md (Task 3)
 #   n2_x, n3_x, n6_x   test plan plans/2026-12-21-1024-controllers-by-domain-and-sibling-cycles-test-plan.md
 #         (Task 2, Task 3, Task 6 cases 6.4 and 6.5)
+#   p_x   port wiring: implementations of a port are named only by the wiring code (entry files,
+#         NestJS *.module.ts in application/) and test code
 # Run: bash plugins/groundwork/tests/check-layers.sh [test-id ...]   e.g. check-layers.sh 3_2 n3_2
 set -u
 
@@ -257,31 +259,33 @@ t_n2_2() {
 }
 
 # ---- plan 2026-12-21-1024, Task 3 --------------------------------------------------------------
+# P.C1 (port wiring rule): the cycle fixtures use infrastructure/queue, not infrastructure/mail. mail is a
+#       port in the fixtures, so database → mail would also break the wiring rule and blur these cases.
 
-# mail_one_way DIR LANG: infrastructure/mail uses infrastructure/database (allowed).
-mail_one_way() {
+# queue_one_way DIR LANG: infrastructure/queue uses infrastructure/database (allowed).
+queue_one_way() {
   if [ "$2" = rust ]; then
-    printf '%s\n' 'pub mod mail;' >> "$1/src/infrastructure/mod.rs"
-    put "$1/src/infrastructure/mail/mod.rs" $'use crate::infrastructure::database;\npub fn send() { let _ = database::pool; }'
+    printf '%s\n' 'pub mod queue;' >> "$1/src/infrastructure/mod.rs"
+    put "$1/src/infrastructure/queue/mod.rs" $'use crate::infrastructure::database;\npub fn push() { let _ = database::pool; }'
   else
-    put "$1/src/infrastructure/mail/smtp.mail.ts" $"import { DatabaseModule } from '../database/database.module';\nexport class SmtpMail { d = DatabaseModule; }"
+    put "$1/src/infrastructure/queue/job.queue.ts" $"import { DatabaseModule } from '../database/database.module';\nexport class JobQueue { d = DatabaseModule; }"
   fi
 }
-# mail_back DIR LANG: infrastructure/database uses infrastructure/mail back (a cycle). Prints file:line.
-mail_back() {
+# queue_back DIR LANG: infrastructure/database uses infrastructure/queue back (a cycle). Prints file:line.
+queue_back() {
   local f
-  if [ "$2" = rust ]; then f="src/infrastructure/database/mod.rs"; printf '%s\n' 'use crate::infrastructure::mail;' >> "$1/$f"
-  else f="src/infrastructure/database/database.module.ts"; printf '%s\n' "import { SmtpMail } from '../mail/smtp.mail';" >> "$1/$f"; fi
+  if [ "$2" = rust ]; then f="src/infrastructure/database/mod.rs"; printf '%s\n' 'use crate::infrastructure::queue;' >> "$1/$f"
+  else f="src/infrastructure/database/database.module.ts"; printf '%s\n' "import { JobQueue } from '../queue/job.queue';" >> "$1/$f"; fi
   printf '%s:%s:' "$f" "$(wc -l < "$1/$f" | tr -d ' ')"
 }
-mail_file() { if [ "$1" = rust ]; then echo "src/infrastructure/mail/mod.rs:1:"; else echo "src/infrastructure/mail/smtp.mail.ts:1:"; fi; }
+queue_file() { if [ "$1" = rust ]; then echo "src/infrastructure/queue/mod.rs:1:"; else echo "src/infrastructure/queue/job.queue.ts:1:"; fi; }
 fixture_for() { if [ "$2" = rust ]; then rust_fixture "$1"; else ts_fixture "$1"; fi; }
 
 # 3.1 Một chiều thì được
 t_n3_1() {
   local lang p
   for lang in rust ts; do
-    p="$WORK/n31$lang"; fixture_for "$p" "$lang"; mail_one_way "$p" "$lang"
+    p="$WORK/n31$lang"; fixture_for "$p" "$lang"; queue_one_way "$p" "$lang"
     run_check "$p"
     [ "$RC" -eq 0 ] || fail "$lang: exit $RC: $OUT"
   done
@@ -291,18 +295,18 @@ t_n3_1() {
 t_n3_2() {
   local lang p back
   for lang in rust ts; do
-    p="$WORK/n32$lang"; fixture_for "$p" "$lang"; mail_one_way "$p" "$lang"
+    p="$WORK/n32$lang"; fixture_for "$p" "$lang"; queue_one_way "$p" "$lang"
     local f; if [ "$lang" = rust ]; then f="$p/src/infrastructure/database/mod.rs"; else f="$p/src/infrastructure/database/database.module.ts"; fi
     cp "$f" "$WORK/saved"
-    back="$(mail_back "$p" "$lang")"
+    back="$(queue_back "$p" "$lang")"
     run_check "$p"
     [ "$RC" -eq 1 ] || fail "$lang: exit $RC (want 1): $OUT"
-    has "sibling cycle under infrastructure/: database → mail → database" "$lang"
-    has "$back" "$lang (database → mail)"
-    has "$(mail_file "$lang")" "$lang (mail → database)"
+    has "sibling cycle under infrastructure/: database → queue → database" "$lang"
+    has "$back" "$lang (database → queue)"
+    has "$(queue_file "$lang")" "$lang (queue → database)"
     cp "$WORK/saved" "$f"
     run_check "$p"
-    [ "$RC" -eq 0 ] || fail "$lang: still red after removing database → mail: $OUT"
+    [ "$RC" -eq 0 ] || fail "$lang: still red after removing database → queue: $OUT"
   done
 }
 
@@ -357,7 +361,7 @@ t_n3_4() {
 t_n3_5() {
   local r="$WORK/n35r" t="$WORK/n35t"
   rust_fixture "$r"; ts_fixture "$t"
-  mail_one_way "$r" rust; mail_one_way "$t" ts
+  queue_one_way "$r" rust; queue_one_way "$t" ts
   printf '%s\n' 'pub use self::database::pool;' 'pub use self::http::guards::auth::CurrentUser;' >> "$r/src/infrastructure/mod.rs"
   printf '%s\n' 'use crate::infrastructure::http;' >> "$r/src/infrastructure/http/guards/auth.rs"
   put "$t/src/infrastructure/http/index.ts" $"export * from './guards/auth.guard';\nexport * from './middleware/all-exceptions.filter';"
@@ -366,14 +370,14 @@ t_n3_5() {
   [ "$RC" -eq 0 ] || fail "rust, no cycle: exit $RC: $OUT"
   run_check "$t"
   [ "$RC" -eq 0 ] || fail "ts, no cycle: exit $RC: $OUT"
-  printf '%s\n' '' '#[cfg(test)]' 'mod tests {' '    use crate::infrastructure::mail;' '}' >> "$r/src/infrastructure/database/mod.rs"
-  put "$t/src/infrastructure/database/database.test.ts" "import { SmtpMail } from '../mail/smtp.mail';"
+  printf '%s\n' '' '#[cfg(test)]' 'mod tests {' '    use crate::infrastructure::queue;' '}' >> "$r/src/infrastructure/database/mod.rs"
+  put "$t/src/infrastructure/database/database.test.ts" "import { JobQueue } from '../queue/job.queue';"
   run_check "$r"
   [ "$RC" -eq 1 ] || fail "rust, test module: exit $RC (want 1): $OUT"
-  has "sibling cycle under infrastructure/: database → mail → database" "rust, test module"
+  has "sibling cycle under infrastructure/: database → queue → database" "rust, test module"
   run_check "$t"
   [ "$RC" -eq 1 ] || fail "ts, test file: exit $RC (want 1): $OUT"
-  has "sibling cycle under infrastructure/: database → mail → database" "ts, test file"
+  has "sibling cycle under infrastructure/: database → queue → database" "ts, test file"
 }
 
 # ---- plan 2026-12-21-1024, Task 6 (checker side) -----------------------------------------------
@@ -406,17 +410,75 @@ t_n6_4() {
 # 6.5 Vòng lặp chạm ngoại lệ thì không tính
 t_n6_5() {
   local p="$WORK/n65"
-  rust_fixture "$p"; mail_one_way "$p" rust; mail_back "$p" rust >/dev/null
+  rust_fixture "$p"; queue_one_way "$p" rust; queue_back "$p" rust >/dev/null
   run_check "$p"
   [ "$RC" -eq 1 ] || fail "before the exception: exit $RC (want 1): $OUT"
-  printf '%s\n' 'exception=infrastructure/mail' >> "$p/.groundwork/layers"
+  printf '%s\n' 'exception=infrastructure/queue' >> "$p/.groundwork/layers"
   run_check "$p"
   [ "$RC" -eq 0 ] || fail "with the exception: exit $RC (want 0): $OUT"
   has "temporary exceptions (not counted)" "with the exception"
-  has "database → mail → database" "with the exception"
+  has "database → queue → database" "with the exception"
 }
 
-ALL=(3_1 3_2 3_3 3_4 3_5 n2_1 n2_2 n3_1 n3_2 n3_3 n3_4 n3_5 n6_4 n6_5)
+# ---- Port wiring: one port, several implementations, wired only by the wiring code ---------------
+# A payment port with two implementations (paypal, mock) and a factory in infrastructure/payment/.
+
+# p_1 Rust: only the entry files and test code name infrastructure/payment/
+t_p_1() {
+  local p="$WORK/p1" f ln
+  rust_fixture "$p"
+  printf '%s\n' 'pub mod payment;' >> "$p/src/common/ports/mod.rs"
+  put "$p/src/common/ports/payment.rs" 'pub trait PaymentProvider: Send + Sync {}'
+  printf '%s\n' 'pub mod payment;' >> "$p/src/infrastructure/mod.rs"
+  put "$p/src/infrastructure/payment/mod.rs" $'pub mod mock;\npub mod paypal;\nuse crate::common::{config::Config, ports::payment::PaymentProvider};\nuse crate::infrastructure::payment::mock::MockPaymentProvider;\npub fn from_config(_: &Config) -> Box<dyn PaymentProvider> { Box::new(MockPaymentProvider) }'
+  put "$p/src/infrastructure/payment/mock.rs" $'use crate::common::ports::payment::PaymentProvider;\npub struct MockPaymentProvider;\nimpl PaymentProvider for MockPaymentProvider {}'
+  put "$p/src/infrastructure/payment/paypal.rs" $'use crate::common::ports::payment::PaymentProvider;\npub struct PaypalProvider;\nimpl PaymentProvider for PaypalProvider {}'
+  printf '%s\n' 'pub fn wire() { let _ = crate::infrastructure::payment::from_config; }' >> "$p/src/lib.rs"
+  f="src/application/payment/payment_usecase.rs"
+  printf '%s\n' '' '#[cfg(test)]' 'mod tests {' '    use crate::infrastructure::payment::mock::MockPaymentProvider;' '}' >> "$p/$f"
+  run_check "$p"
+  [ "$RC" -eq 0 ] || fail "wired from lib.rs, mock in a test module: exit $RC (want 0): $OUT"
+  for line in 'use crate::infrastructure::payment::paypal::PaypalProvider;' 'use crate::infrastructure::payment;'; do
+    cp "$p/$f" "$WORK/saved"
+    { printf '%s\n' "$line"; cat "$WORK/saved"; } > "$p/$f"
+    run_check "$p"
+    [ "$RC" -eq 1 ] || fail "use case → '$line': exit $RC (want 1): $OUT"
+    case "$OUT" in *"infrastructure/payment/ implements the port common/ports/payment: only the entry files"*) ;; *) fail "use case → '$line': reason missing: $OUT" ;; esac
+    case "$OUT" in *"$f:1:"*) ;; *) fail "use case → '$line': '$f:1:' missing: $OUT" ;; esac
+    cp "$WORK/saved" "$p/$f"
+  done
+  ln="$(printf '%s\n' 'use crate::infrastructure::payment::paypal::PaypalProvider;' >> "$p/src/infrastructure/database/mod.rs"; wc -l < "$p/src/infrastructure/database/mod.rs" | tr -d ' ')"
+  run_check "$p"
+  [ "$RC" -eq 1 ] || fail "infrastructure/database → payment: exit $RC (want 1): $OUT"
+  case "$OUT" in *"src/infrastructure/database/mod.rs:$ln:"*) ;; *) fail "infrastructure/database → payment: line missing: $OUT" ;; esac
+}
+
+# p_2 NestJS: app.module.ts and a domain's *.module.ts may wire it; use cases, controllers and dto/ may not
+t_p_2() {
+  local p="$WORK/p2" f up
+  nest_fixture "$p"
+  put "$p/src/common/ports/payment.port.ts" $"export const PAYMENT = Symbol('PAYMENT');\nexport interface PaymentProvider { charge(amount: number): Promise<string>; }"
+  put "$p/src/infrastructure/payment/paypal.provider.ts" $"import { PaymentProvider } from '../../common/ports/payment.port.js';\nexport class PaypalProvider implements PaymentProvider { async charge() { return 'p'; } }"
+  put "$p/src/infrastructure/payment/mock-payment.provider.ts" $"import { PaymentProvider } from '../../common/ports/payment.port.js';\nexport class MockPaymentProvider implements PaymentProvider { async charge() { return 'm'; } }"
+  put "$p/src/infrastructure/payment/payment-provider.module.ts" $"import { PAYMENT } from '../../common/ports/payment.port.js';\nimport { MockPaymentProvider } from './mock-payment.provider.js';\nimport { PaypalProvider } from './paypal.provider.js';\nexport class PaymentProviderModule { d = [PAYMENT, MockPaymentProvider, PaypalProvider]; }"
+  printf '%s\n' "import { PaymentProviderModule } from '../../infrastructure/payment/payment-provider.module.js';" >> "$p/src/application/payment/payment.module.ts"
+  printf '%s\n' "import { PaymentProviderModule } from './infrastructure/payment/payment-provider.module.js';" >> "$p/src/app.module.ts"
+  put "$p/src/application/payment/payment.usecase.test.ts" $"import { MockPaymentProvider } from '../../infrastructure/payment/mock-payment.provider.js';\nvoid MockPaymentProvider;"
+  run_check "$p"
+  [ "$RC" -eq 0 ] || fail "wired by the domain module and app.module, mock in a test: exit $RC (want 0): $OUT"
+  for f in application/payment/payment.usecase.ts application/payment/payment.controller.ts application/payment/dto/payment.dto.ts; do
+    cp "$p/src/$f" "$WORK/saved"
+    up="../.."; [ "${f#*/dto/}" != "$f" ] && up="../../.."
+    { printf '%s\n' "import { PaypalProvider } from '$up/infrastructure/payment/paypal.provider.js';"; cat "$WORK/saved"; } > "$p/src/$f"
+    run_check "$p"
+    [ "$RC" -eq 1 ] || fail "$f → PaypalProvider: exit $RC (want 1): $OUT"
+    case "$OUT" in *"only app.module.ts or a domain's *.module.ts wires it"*) ;; *) fail "$f → PaypalProvider: reason missing: $OUT" ;; esac
+    case "$OUT" in *"src/$f:1:"*) ;; *) fail "$f → PaypalProvider: 'src/$f:1:' missing: $OUT" ;; esac
+    cp "$WORK/saved" "$p/src/$f"
+  done
+}
+
+ALL=(3_1 3_2 3_3 3_4 3_5 n2_1 n2_2 n3_1 n3_2 n3_3 n3_4 n3_5 n6_4 n6_5 p_1 p_2)
 for id in "${@:-${ALL[@]}}"; do
   WHY=""
   "t_$id"

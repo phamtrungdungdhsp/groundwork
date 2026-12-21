@@ -25,6 +25,10 @@ controllers/ → application/ → shared/ → infrastructure/ → common/
   may use `infrastructure/database`, not the other way round as well), at any depth.
 - A use case returns its own types, never a DTO or a database model.
 - Every outside dependency except the service's own database sits behind a port in `common/ports/`.
+- One port, many implementations: the real provider and its mock (`PaypalProvider`,
+  `MockPaymentProvider`) both implement the port trait, live in `infrastructure/<dep>/` and are picked
+  by `<DEP>_PROVIDER`. Only `main.rs` calls the factory and puts the result on `AppState`; use cases
+  use the port from `AppState`. Tests build an `AppState` with the mock.
 - Tests never sleep or read the real clock: inject the clock, wait for the completion signal.
 - Vendor names (listed in `.groundwork/layers`) appear only under `infrastructure/`.
 
@@ -41,8 +45,8 @@ controllers/ → application/ → shared/ → infrastructure/ → common/
 ## Where things go
 
 - New outside dependency: trait in `src/common/ports/<dep>.rs`, implementations in
-  `src/infrastructure/<dep>/` (real one and a stand-in), a factory picking one by `<DEP>_PROVIDER`,
-  and an `Arc<dyn Trait>` field in `AppState`.
+  `src/infrastructure/<dep>/` (real one and a mock, both implementing the trait), a factory picking
+  one by `<DEP>_PROVIDER`, an `Arc<dyn Trait>` field in `AppState`, set in `main.rs`.
 - New table: a migration in `src/infrastructure/database/migrations/`, a model and a repository
   under `src/infrastructure/database/`.
 - New use case: `src/application/<domain>/<domain>_usecase.rs` (or a sub-group file in the module).

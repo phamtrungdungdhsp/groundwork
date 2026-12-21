@@ -48,10 +48,10 @@ src/
     │   │   └── {table}.rs     # sqlx::FromRow row structs
     │   └── repositories/
     │       └── {table}_repository.rs
-    └── {dep}/                 # one folder per port
-        ├── mod.rs             # factory: from_config() picks by <DEP>_PROVIDER
-        ├── remote.rs          # real implementation (or a vendor name, e.g. smtp.rs)
-        └── mock.rs            # stand-in that behaves like the real thing
+    └── {dep}/                 # one folder per port, named like common/ports/{dep}.rs
+        ├── mod.rs             # factory: from_config() picks by <DEP>_PROVIDER; called only by main.rs
+        ├── remote.rs          # real implementation (or a vendor name, e.g. smtp.rs, paypal.rs)
+        └── mock.rs            # stand-in implementing the same trait, behaves like the real thing
 ```
 
 ---
@@ -69,7 +69,7 @@ src/
 | Struct: request / response DTO | `{Action}{Resource}Request` / `...Response` | `InviteMemberRequest` |
 | DB model file / struct | `{table}.rs` / `{Resource}Model` | `member.rs` / `MemberModel` |
 | Repository file / struct | `{table}_repository.rs` / `{Resource}Repository` | `MemberRepository` |
-| Port trait | what it does, not the vendor | `MailService`, `SecretStore` |
+| Port file / trait | `common/ports/{dep}.rs`, named like `infrastructure/{dep}/` / what it does, not the vendor | `ports/mail.rs` / `MailService` |
 | Provider setting | `<DEP>_PROVIDER` | `MAIL_PROVIDER=smtp\|log` |
 
 ---
@@ -197,7 +197,7 @@ impl<'a> MemberRepository<'a> {
 ### Port, providers and factory
 
 ```rust
-// common/ports/mail_service.rs
+// common/ports/mail.rs
 pub type MailFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), MailError>> + Send + 'a>>;
 pub trait MailService: Send + Sync {
     fn send<'a>(&'a self, message: &'a Mail) -> MailFuture<'a>;
@@ -213,7 +213,25 @@ pub fn from_config(config: &Config) -> Result<Arc<dyn MailService>, ConfigError>
 }
 ```
 
-> Vendor names appear only under `infrastructure/`. The application sees `Arc<dyn MailService>` on `AppState`.
+Both `SmtpMail` and `LogMail` implement `MailService`. The entry point is the only place that calls the
+factory, and so the only place that chooses:
+
+```rust
+// common/app_state.rs
+#[derive(Clone)]
+pub struct AppState {
+    pub db: PgPool,
+    pub mail: Arc<dyn MailService>,
+}
+
+// main.rs: the wiring
+let state = AppState { db, mail: mail::from_config(&config)? };
+```
+
+> Vendor names appear only under `infrastructure/`. The application sees `Arc<dyn MailService>` on
+> `AppState`; no use case, route, `shared/` or other infrastructure folder imports `infrastructure::mail`.
+> Tests build an `AppState` with the stand-in (`Arc::new(LogMail)`, or `MAIL_PROVIDER=log`); a test
+> module may import it directly.
 
 ### Background task (`main.rs` + a use case)
 
@@ -248,7 +266,7 @@ pub async fn run_safety_net(state: AppState, every: Duration) {
 
 1. Find its domain: "which business noun is this about?" Use that module; create a new one only for a new domain.
 2. Add the method (and its input/output/error types) to `application/{domain}/{domain}_usecase.rs`, or to a sub-group file in that module.
-3. Need the DB → a repository method in `infrastructure/database/repositories/`; need an outside service → a port in `common/ports/` and an implementation + factory in `infrastructure/{dep}/`.
+3. Need the DB → a repository method in `infrastructure/database/repositories/`; need an outside service → a port in `common/ports/{dep}.rs`, implementations (real and mock) + factory in `infrastructure/{dep}/`, an `AppState` field set by the factory in `main.rs`.
 4. Need a business rule another domain has → `shared/`.
 5. Expose it in the API group it belongs to (an existing one, or a new `controllers/{group}/`): DTOs in `controllers/{group}/dto/`, a handler in `controllers/{group}/routes/`, the route in that folder's `router()`, with its guard from `infrastructure/http/guards/`.
 6. Run the layer-check script.
@@ -274,5 +292,7 @@ pub async fn run_safety_net(state: AppState, every: Duration) {
 | Vendor name outside `infrastructure/` | Move it; the layer check should fail on it |
 | Business rules inside a listener/worker in `infrastructure/` | Move them to `application/{domain}/`; keep only byte mechanics |
 | `AppState` constructed inside a use case | Pass `&state` to `new()` |
+| A use case, route or other module importing `infrastructure::{dep}` of a port (`PaypalProvider::new()`, `from_config`) | Use the port on `AppState`; only `main.rs` calls the factory |
+| A mock that doesn't implement the port trait, or `if provider == "mock"` in a use case | The mock implements the trait; `main.rs` picks it by `<DEP>_PROVIDER` |
 | `ErrorResponse` defined in a DTO file | `common/response.rs` |
 | Repository functions as free functions | `struct {Resource}Repository<'a> { db: &'a PgPool }` |

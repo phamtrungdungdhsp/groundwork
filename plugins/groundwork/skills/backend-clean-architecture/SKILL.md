@@ -107,6 +107,7 @@ example `CurrentUser`) lives next to the guard.
 - ❌ `application` module A → `application` module B (NEVER; also no imports between files of one module)
 - ❌ `infrastructure` → `application`, `shared` or `controllers` (NEVER)
 - ❌ `common` → anything above it
+- ❌ anything but the wiring code (Rust: `main.rs`; NestJS: `app.module.ts` or a domain's `*.module.ts`) and tests → a port implementation in `infrastructure/<dep>/` (NEVER; depend on the port in `common/ports/<dep>`)
 - ❌ **sibling cycles** anywhere: children of one folder (files or folders, at any depth) may use each other one way only. `mail → database` is fine; `mail → database → mail` is not, and neither is a longer cycle such as a → b → c → a. A cycle removes the order in which the code can be read; break it by moving what both sides need into one of them or one level down.
 
 Enforce these with a layer-check script in CI (a forbidden import fails the build), not only by review. The script can also forbid vendor names (e.g. `keycloak`, `stripe`) outside `infrastructure/`.
@@ -125,12 +126,35 @@ application/order/  ──→  shared/pricing_rules  ←──  application/invo
         └────────────→  infrastructure/...  ←──────────────┘
 ```
 
-#### Ports and Providers
+#### Ports, providers and wiring
 
-Every external dependency **except the service's own database** sits behind a port:
-- the interface lives in `common/ports/<dep>`;
-- implementations live in `infrastructure/<dep>/` (e.g. `remote`, `mock`, a vendor name);
-- a factory picks one from a `<DEP>_PROVIDER` setting (e.g. `MAIL_PROVIDER=smtp|log`).
+Every external dependency **except the service's own database** sits behind a port, and every way of
+providing it implements that one port. Take payments, with PayPal in production and a mock for local
+runs and tests:
+
+- the interface lives in `common/ports/<dep>`, named by what it does, never by the vendor:
+  `common/ports/payment` holds `PaymentProvider` (`charge`, `refund`);
+- every implementation lives in `infrastructure/<dep>/`, the folder named like the port file:
+  `PaypalProvider` and `MockPaymentProvider` in `infrastructure/payment/`, both implementing
+  `PaymentProvider`, and nothing more that callers need;
+- the mock is a full implementation, not a test-only class with another shape: it behaves like the
+  real thing (refuses what PayPal refuses) and is picked the same way, `PAYMENT_PROVIDER=paypal|mock`;
+- a factory in `infrastructure/<dep>/` picks one from the `<DEP>_PROVIDER` setting; an unknown value
+  fails at start-up.
+
+**Only the wiring code creates and chooses an implementation.** Nothing else names `PaypalProvider`,
+`MockPaymentProvider` or the factory: not a use case, a controller, `shared/`, nor another
+infrastructure folder. They get the port, already built.
+
+- **Rust:** the entry point (`main.rs`) calls the factory and puts the result on the app state
+  (`AppState { payment: Arc<dyn PaymentProvider>, .. }`). Use cases read `state.payment`.
+- **NestJS:** follow Nest's module pattern. `infrastructure/<dep>/` has a provider module whose
+  factory binds the port token (`PAYMENT`) and exports it; the domain module that needs it
+  (`application/payment/payment.module.ts`) imports that provider module. `app.module.ts` may wire it
+  too. Use cases inject the token with `@Inject(PAYMENT)`.
+- **Tests** wire a stand-in the same way, where they build the app or the use case: pick the mock by
+  setting, put it on a test app state, or override the token. A test file may import the mock
+  directly. Never switch on the provider inside a use case (`if provider == "mock"`).
 
 Application code depends on the interface only. This makes providers swappable and gives tests a stand-in that behaves like the real thing.
 
@@ -205,6 +229,8 @@ Flag violations:
 - Route handler containing business `if/else` → move to `application/`
 - A route or controller using a repository or a port implementation → call a use case instead
 - Use case building raw SQL or calling a vendor SDK → move to `infrastructure/` behind a repository or port
+- A use case, controller or other infrastructure folder creating or importing a concrete provider (`new PaypalProvider()`, `MockPaymentProvider`, the factory) → depend on the port; create it in the wiring code
+- A mock with another shape than the real provider, or a use case branching on which provider is used → make the mock implement the same port, choose it by `<DEP>_PROVIDER` in the wiring code
 - Two use case modules (or files of one module) importing each other → move the shared part to `shared/` or `infrastructure/`, or duplicate it
 - Two sibling folders or files using each other, directly or around a loop → break the cycle
 - A module named after one action or one caller → fold it into its domain module
@@ -256,7 +282,8 @@ about layer violations.
 
 - **`scripts/check-layers.sh`** in the project runs every rule in Part 1 that can be read from imports
   (layer direction, the `infrastructure/http/` exception, API groups not importing each other,
-  modules and files of one module not importing each other, sibling cycles with the import behind
+  modules and files of one module not importing each other, port implementations in
+  `infrastructure/<dep>/` named only by the wiring code and tests, sibling cycles with the import behind
   each step, nothing importing `controllers/` but the entry files, vendor names only in
   `infrastructure/`). Exit 0: passed. Exit 1: violations, each with file, line and the rule broken.
   Exit 2: bad config. Wire it into `make lint` and CI so a violation fails the build.

@@ -5,7 +5,8 @@
 # For each case it plants one forbidden import in a fresh copy and expects the check to fail:
 #   routes (NestJS: a controller) → infrastructure outside infrastructure/http, application module →
 #   another module, vendor name outside infrastructure, a cycle between two infrastructure folders,
-#   and (TypeScript) the first case again through the `src/` alias.
+#   a use case naming a port implementation instead of the port (only the wiring may), and
+#   (TypeScript) the first case again through the `src/` alias.
 # It first checks the untouched copy passes, so a failure here is about the check, not the project.
 #
 # Usage: scripts/test-check-layers.sh      Exit: 0 every case caught, 1 otherwise.
@@ -71,6 +72,12 @@ case "$language" in
     put "$S/infrastructure/zz_alpha/mod.rs" 'use crate::infrastructure::zz_beta;'
     put "$S/infrastructure/zz_beta/mod.rs" 'use crate::infrastructure::zz_alpha;'
     expect_caught "sibling cycle between two infrastructure folders"
+
+    fresh
+    put "$S/common/ports/zz_probe.rs" 'pub trait ZzProbe {}'
+    put "$S/infrastructure/zz_probe/mod.rs" 'pub struct MockZzProbe;'
+    put "$S/application/zz_alpha/zz_alpha_usecase.rs" 'use crate::infrastructure::zz_probe::MockZzProbe;'
+    expect_caught "use case → a port implementation (only main.rs wires it)"
     ;;
   typescript)
     if [[ "$framework" == "nestjs" ]]; then
@@ -99,6 +106,12 @@ case "$language" in
     put "$S/infrastructure/zz-alpha/zz-alpha.ts" "import { Beta } from '../zz-beta/zz-beta.js';"
     put "$S/infrastructure/zz-beta/zz-beta.ts" "import { Alpha } from '../zz-alpha/zz-alpha.js';"
     expect_caught "sibling cycle between two infrastructure folders"
+
+    fresh
+    put "$S/common/ports/zz-probe.port.ts" 'export interface ZzProbe {}'
+    put "$S/infrastructure/zz-probe/mock.zz-probe.ts" 'export class MockZzProbe {}'
+    put "$S/application/zz-alpha/zz-alpha.usecase.ts" "import { MockZzProbe } from '../../infrastructure/zz-probe/mock.zz-probe.js';"
+    expect_caught "use case → a port implementation (only the wiring modules may)"
     ;;
   *)
     echo "test-check-layers: language '$language' is not supported" >&2; exit 1 ;;

@@ -43,10 +43,10 @@ src/
     │   │   └── {table}.entity.ts    # TypeORM entities, all of them here
     │   └── repositories/
     │       └── {table}.repository.ts    # extends Repository<Entity>; queries only
-    └── {dep}/                       # one folder per port
-        ├── {dep}.module.ts          # @Global() factory: picks an implementation by <DEP>_PROVIDER
-        ├── {vendor}.{dep}.ts        # real implementation, e.g. smtp.mail.ts
-        └── log.{dep}.ts             # stand-in that behaves like the real thing
+    └── {dep}/                       # one folder per port, named like common/ports/{dep}.port.ts
+        ├── {dep}-provider.module.ts # factory: binds the port token by <DEP>_PROVIDER, exports it
+        ├── {vendor}.{dep}.ts        # real implementation, e.g. smtp.mail.ts, paypal.payment.ts
+        └── mock.{dep}.ts            # stand-in implementing the same port, behaves like the real thing
 ```
 
 ### Why the controller lives in application/{domain}/
@@ -121,16 +121,18 @@ export interface MailService {
 }
 ```
 
-### Provider factory (`infrastructure/mail/mail.module.ts`)
+### Provider module (`infrastructure/mail/mail-provider.module.ts`)
+
+Both implementations (`SmtpMail`, `LogMail`) implement `MailService`. Only this module and the Nest
+modules that import it (the wiring) name them; use cases inject `MAIL`.
 
 ```typescript
-import { Global, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MAIL } from '../../common/ports/mail.port.js';
 import { LogMail } from './log.mail.js';
 import { SmtpMail } from './smtp.mail.js';
 
-@Global()
 @Module({
   providers: [
     {
@@ -148,8 +150,11 @@ import { SmtpMail } from './smtp.mail.js';
   ],
   exports: [MAIL],
 })
-export class MailModule {}
+export class MailProviderModule {}
 ```
+
+Not `@Global()`: each domain module that needs the port imports the provider module (see "Domain
+module" below), so the module says what it depends on. `app.module.ts` may import it too.
 
 ### Entity (`infrastructure/database/entities/member.entity.ts`)
 
@@ -279,25 +284,33 @@ export class MemberController {
 
 ```typescript
 import { Module } from '@nestjs/common';
+import { MailProviderModule } from '../../infrastructure/mail/mail-provider.module.js';
 import { MemberController } from './member.controller.js';
 import { MemberUsecase } from './member.usecase.js';
 
 @Module({
+  imports: [MailProviderModule],   // wiring: binds MAIL for MemberUsecase
   controllers: [MemberController],
   providers: [MemberUsecase],
 })
 export class MemberModule {}
 ```
 
-Register `MemberModule` in `app.module.ts`.
+Register `MemberModule` in `app.module.ts`. The domain module is wiring: it is the only file of
+`application/{domain}/` that may import a provider module from `infrastructure/{dep}/`.
+
+In a test, pick the stand-in the same way: set `<DEP>_PROVIDER=log`/`mock`, or
+`Test.createTestingModule(...).overrideProvider(MAIL).useValue(new LogMail())`. A test file may import
+the stand-in directly.
 
 ---
 
 ## Adding a New Domain — Checklist
 
 1. Entity + repository under `infrastructure/database/` (skip if they exist), and a migration.
-2. A port in `common/ports/` and its implementations + factory in `infrastructure/{dep}/` for any
-   new external dependency; import the factory module once in `app.module.ts`.
+2. A port in `common/ports/{dep}.port.ts` and its implementations (real and mock, both implementing
+   the port) + provider module in `infrastructure/{dep}/` for any new external dependency; import the
+   provider module in the domain modules that need it.
 3. `application/{domain}/{domain}.usecase.ts`: own input/output/error types, business rules,
    repositories and port tokens injected.
 4. `application/{domain}/dto/{domain}.dto.ts`, `{domain}.controller.ts` and `{domain}.module.ts` in
@@ -323,4 +336,6 @@ Register `MemberModule` in `app.module.ts`.
 | A use case returning an entity or a DTO | Return the use case's own type; the controller maps it to a DTO |
 | A vendor SDK (AWS, Stripe, Keycloak…) imported outside `infrastructure/` | Put it behind a port in `common/ports/` with an implementation in `infrastructure/{dep}/` |
 | A use case injecting a concrete provider class instead of the port token | Inject the token with `@Inject(TOKEN)` |
+| A use case, controller or DTO importing anything from `infrastructure/{dep}/` of a port (`new PaypalPayment()`, `MockPayment`) | Inject the port token; only `app.module.ts` or a domain's `*.module.ts` imports the provider module |
+| A mock that is not an implementation of the port, or `if (provider === 'mock')` in a use case | The mock implements the port; the provider module picks it by `<DEP>_PROVIDER` |
 | An HTTP status or Nest HTTP exception thrown from `application/` | Throw `{Domain}Error`; the controller maps it |

@@ -17,6 +17,11 @@
 #   framework=nestjs         no controllers layer: controller, module and dto/ live in application/<a>/.
 #                            Those HTTP files may import the other files of their module, and from
 #                            infrastructure only infrastructure/http. Use case files keep the rule above.
+#   port implementations     infrastructure/<dep>/ for a port in common/ports/<dep> (<dep>.rs, <dep>.ts,
+#                            <dep>.port.ts or a folder) holds its implementations (real and mock) and
+#                            their factory. Only the wiring names it: the entry files, (framework=nestjs)
+#                            a *.module.ts in application/, the folder itself, and test code (*.test,
+#                            *.spec, Rust inline `mod tests`). Everything else depends on the port.
 #   sibling cycles           children of one folder (files or folders, at any depth below a layer) may
 #                            use each other one way only: a -> b -> ... -> a is reported with the
 #                            import behind each step. Files named mod.rs / index.ts count as their folder.
@@ -91,8 +96,14 @@ function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
 function count(s, c,   n) { n = gsub(c, "", s); return n }
 function parent(p) { if (p !~ /\//) return ""; sub(/\/[^\/]*$/, "", p); return p }
 function join(a, b) { return a == "" ? b : (b == "" ? a : a "/" b) }
-function emit(target, ln, text) {
-  if (target != "") printf "%s\t%d\t%s\t%s\t%s\n", FILENAME, ln, fileseg, target, trim(text)
+# Field 6 says whether the import is test code: a *.test / *.spec file, or (Rust) inside an inline
+# `mod tests` / `mod test` block.
+function emit(target, ln, text,   t, i) {
+  if (target == "") return
+  t = (fileseg ~ /\.(test|spec)$/) ? "test" : ""
+  for (i = 1; i <= nstack; i++) if (stackname[i] == "tests" || stackname[i] == "test") t = "test"
+  text = trim(text); gsub(/\t/, " ", text)
+  printf "%s\t%d\t%s\t%s\t%s\t%s\n", FILENAME, ln, fileseg, target, text, t
 }
 
 # ---- Rust -------------------------------------------------------------------------------------
@@ -239,13 +250,25 @@ AWK
 # ---------------------------------------------------------------------------------------------
 read -r -d '' RULES <<'AWK'
 function out(reason) { printf "%s\t%s:%s: %s\n", reason, $1, $2, $5 }
-BEGIN { FS = "\t"; layer["common"]; layer["controllers"]; layer["application"]; layer["shared"]; layer["infrastructure"] }
+BEGIN { FS = "\t"; np = split(ports, P, " "); for (i = 1; i <= np; i++) port[P[i]]; layer["common"]; layer["controllers"]; layer["application"]; layer["shared"]; layer["infrastructure"] }
 {
   n = split($3, S, "/"); split($4, T, "/")
   tl = T[1]
   if (!(tl in layer)) next
   sl = S[1]
   entry = (n == 1 && (S[1] == "main" || S[1] == "lib" || S[1] == "app.module"))
+
+  # Port implementations: infrastructure/<dep>/ for a port common/ports/<dep>. Only the wiring may name
+  # them: the entry files, (NestJS) a *.module.ts in application/, the folder itself, and test code.
+  if (tl == "infrastructure" && (T[2] in port) && !(sl == "infrastructure" && S[2] == T[2])) {
+    nestmod = (framework == "nestjs" && sl == "application" && n >= 3 && S[n] ~ /\.module$/)
+    if (entry || nestmod || $6 == "test") next
+    if (framework == "nestjs")
+      out("infrastructure/" T[2] "/ implements the port common/ports/" T[2] ": only app.module.ts or a domain's *.module.ts wires it; inject the port token")
+    else
+      out("infrastructure/" T[2] "/ implements the port common/ports/" T[2] ": only the entry files (main, lib) wire it; use the port from the app state")
+    next
+  }
 
   if (sl == "common" && tl != "common")
     out("common/ must not import application/, shared/, infrastructure/ or controllers/")
@@ -347,7 +370,11 @@ AWK
 
 imports="$(find "$src" -type f -name "*.$ext" ! -name '*.d.ts' -print | LC_ALL=C sort | while IFS= read -r f; do printf '%s\0' "$f"; done \
   | xargs -0 awk -v lang="$language" -v srcdir="$src" -v q="'" "$EXTRACT")"
-violations="$(printf '%s\n' "$imports" | awk -v framework="$framework" "$RULES")"
+# Ports: common/ports/<dep>.<ext>, <dep>.port.ts or a folder <dep>/; mod / index don't count.
+ports="$( { [[ -d "$src/common/ports" ]] && find "$src/common/ports" -mindepth 1 -maxdepth 1 -print; } 2>/dev/null \
+  | awk -v ext="$ext" '{ n = split($0, p, "/"); d = p[n]; sub("\\." ext "$", "", d); sub(/\.port$/, "", d)
+                         if (d != "mod" && d != "index" && d !~ /\./ && d != "") print d }' | LC_ALL=C sort -u | tr '\n' ' ')"
+violations="$(printf '%s\n' "$imports" | awk -v framework="$framework" -v ports="$ports" "$RULES")"
 cycles="$(printf '%s\n' "$imports" | awk -v src="$src" "$CYCLES")"
 if [[ -n "$cycles" ]]; then violations="${violations:+$violations
 }$cycles"; fi

@@ -25,6 +25,10 @@ controllers/ → application/ → shared/ → infrastructure/ → common/
   may use `infrastructure/database`, not the other way round as well), at any depth.
 - A use case returns its own types, never a DTO or a database model.
 - Every outside dependency except the service's own database sits behind a port in `common/ports/`.
+- One port, many implementations: the real provider and its mock (`PaypalPayment`, `MockPayment`)
+  both implement the port, live in `infrastructure/<dep>/` and are picked by `<DEP>_PROVIDER`. Only
+  the wiring names them: a domain's `*.module.ts` (importing the provider module) or `app.module.ts`.
+  Use cases inject the port token; tests may override the token or import the mock.
 - Tests never sleep or read the real clock: inject the clock, wait for the completion signal.
 - Vendor names (listed in `.groundwork/layers`) appear only under `infrastructure/`.
 
@@ -49,8 +53,8 @@ lives in the domain's folder, and there is no `controllers/` folder. `.groundwor
 ## Where things go
 
 - New outside dependency: interface + `Symbol` token in `src/common/ports/<dep>.port.ts`,
-  implementations in `src/infrastructure/<dep>/` (real one and a stand-in) and a `@Global()` factory
-  module picking one by `<DEP>_PROVIDER`, imported in `app.module.ts`.
+  implementations in `src/infrastructure/<dep>/` (real one and a mock, both implementing it) and a
+  provider module binding the token by `<DEP>_PROVIDER`, imported by the domain modules that need it.
 - New table: an entity in `src/infrastructure/database/entities/`, a repository in
   `src/infrastructure/database/repositories/` registered in `DatabaseModule`, and a migration.
 - New domain: `src/application/<domain>/` with `<domain>.usecase.ts`, `<domain>.controller.ts`,

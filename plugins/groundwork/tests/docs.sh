@@ -2,6 +2,7 @@
 # Checks on the skill texts and manifests.
 #   1_x, 2_x, 7_1   test plan plans/2026-12-21-0857-backend-architecture-and-scaffold-test-plan.md (Tasks 1, 2, 7)
 #   n1_x, n5_1, n6_6  test plan plans/2026-12-21-1024-controllers-by-domain-and-sibling-cycles-test-plan.md
+#   p_3   port wiring rule (one port, several implementations, wired only by the wiring code)
 # Run: bash plugins/groundwork/tests/docs.sh [test-id ...]   e.g. docs.sh 1_1 2_2
 set -u
 
@@ -181,7 +182,27 @@ t_n6_6() {
 }
 
 WORKDIR="$(mktemp -d)"; trap 'rm -rf "$WORKDIR"' EXIT
-ALL=(1_1 1_2 1_3 2_1 2_2 2_3 7_1 n1_1 n1_2 n1_3 n5_1 n6_6)
+# p_3 Port wiring: one port, several implementations, created and chosen only by the wiring code
+t_p_3() {
+  local f="$SKILL_DIR/SKILL.md" r="$SKILL_DIR/references/rust-axum-sqlx.md" n="$SKILL_DIR/references/nestjs-typeorm.md"
+  local tr="$PLUGIN/skills/backend-scaffold/templates/rust-axum-sqlx/ARCHITECTURE.md"
+  local tn="$PLUGIN/skills/backend-scaffold/templates/nestjs-typeorm/ARCHITECTURE.md"
+  need "skill: Ports, providers and wiring section" has "$f" '^#### Ports, providers and wiring'
+  need "skill: PayPal and mock implement one port" has "$f" 'PaypalProvider.*MockPaymentProvider.*implementing'
+  need "skill: only the wiring code creates and chooses" has "$f" 'Only the wiring code creates and chooses'
+  need "skill: Rust wires in main.rs" has "$f" 'Rust:\*\* the entry point \(`main.rs`\)'
+  need "skill: NestJS wires per module" has "$f" "domain module that needs it"
+  need "skill: dependency rule" has "$f" '❌ anything but the wiring code'
+  need "skill: enforcement mentions port implementations" has "$f" 'port implementations in'
+  need "rust: main.rs calls the factory" has "$r" 'mail::from_config\(&config\)'
+  need "rust: port file named like its folder" has "$r" '// common/ports/mail.rs'
+  need "nestjs: domain module imports the provider module" has "$n" 'imports: \[MailProviderModule\]'
+  need "nestjs: provider module is not global" lacks "$n" '@Global\(\) factory'
+  need "templates: one port, many implementations" has "$tr" 'One port, many implementations'
+  need "templates: one port, many implementations (nest)" has "$tn" 'One port, many implementations'
+}
+
+ALL=(1_1 1_2 1_3 2_1 2_2 2_3 7_1 n1_1 n1_2 n1_3 n5_1 n6_6 p_3)
 for id in "${@:-${ALL[@]}}"; do
   WHY=""
   "t_$id"
