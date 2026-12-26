@@ -13,8 +13,16 @@ gw_posix() {
       p="/$drive${p#?:}"
       p="${p//\\//}" ;;
   esac
+  # On Windows /tmp is a mount of a drive folder: both names mean one place, so the drive form becomes /tmp.
+  if [ -n "$GW_TMP_WIN" ]; then
+    case "$p" in "$GW_TMP_WIN"|"$GW_TMP_WIN"/*) p="/tmp${p#"$GW_TMP_WIN"}" ;; esac
+  fi
   printf '%s' "$p"
 }
+GW_TMP_WIN=""
+if command -v cygpath >/dev/null 2>&1; then
+  GW_TMP_WIN="$(gw_posix "$(cygpath -m /tmp 2>/dev/null)")"; GW_TMP_WIN="${GW_TMP_WIN%/}"
+fi
 
 # gw_norm PATH -> lexically normalized absolute path (resolves . and .., no symlinks).
 gw_norm() {

@@ -895,6 +895,8 @@ leq "win 1.1 gw_posix: a name with a colon stays" "$(lib gw_posix 'a:b')" 'a:b'
 leq "win 1.1 gw_norm: drive path with .."  "$(lib gw_norm 'D:\proj\src\..\plans')" '/d/proj/plans'
 leq "win 1.1 gw_resolve: absolute drive path is not joined to the base" "$(lib gw_resolve 'D:\proj\plans\a.md' 'D:\proj')" '/d/proj/plans/a.md'
 leq "win 1.1 gw_resolve: relative to a drive base" "$(lib gw_resolve 'plans\a.md' 'D:\proj')" '/d/proj/plans/a.md'
+leq "win 1.1 the drive form of the temp folder is the same place as /tmp" "$( . "$HOOKS/lib.sh"; GW_TMP_WIN=/c/Users/me/Temp; gw_norm 'C:\Users\me\Temp\x\plans')" '/tmp/x/plans'
+leq "win 1.1 a folder that only starts like the temp folder is left alone" "$( . "$HOOKS/lib.sh"; GW_TMP_WIN=/c/Users/me/Temp; gw_norm 'C:\Users\me\Temporary\x')" '/c/Users/me/Temporary/x'
 leq "win 1.1 gw_resolve: POSIX unchanged"  "$(lib gw_resolve 'plans/a.md' '/home/x')" '/home/x/plans/a.md'
 
 # 1.2 A backslash inside double quotes is kept, as in Bash
