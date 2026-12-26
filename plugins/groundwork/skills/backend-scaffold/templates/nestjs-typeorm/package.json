@@ -1,0 +1,35 @@
+{
+  "name": "__NAME__",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "test": "tsc -p tsconfig.test.json && node --test --test-reporter=spec \".test-dist/**/*.test.js\"",
+    "lint": "eslint . && npm run lint:layers",
+    "lint:layers": "bash scripts/check-layers.sh && bash scripts/test-check-layers.sh",
+    "migration:run": "typeorm migration:run -d dist/infrastructure/database/data-source.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.7.3",
+    "@nestjs/config": "12.1.1",
+    "@nestjs/core": "12.7.3",
+    "@nestjs/platform-express": "12.7.3",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.15.1",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "typeorm": "1.1.4"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

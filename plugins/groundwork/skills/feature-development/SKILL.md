@@ -45,6 +45,8 @@ The test plan doesn't need to exist yet; use the name `writing-test-plan` will g
 
 `role-play-testing` fits after the loop, when the feature has flows that cross several services: it picks those flows from the plan and the verification file and plays them end to end through the real services.
 
+`backend-clean-architecture` is the layer rule book for backend code: `writing-plans` and `pair-planning` use it for each task's Placement, and `test-driven-development` places code by it and runs the project's layer check after each task. `backend-scaffold` sits before the chain, for a brand-new service: it creates the base (layers, layer check, lint, CI) with a script, and later work on that service goes through this chain as usual.
+
 `pair-development` is this same skill with `pair-planning` in place of `discovery` → `writing-plans` → `writing-test-plan`, for when the user wants to plan together, plus an optional `role-play-testing` run at the end.
 
 This is the place to note how other skills in the kit fit around this core sequence once they exist — for example, where a debugging skill gets used when a test fails in a way `test-driven-development`'s own red/green checks don't explain, or where a code-review skill fits in after a task goes green. Update this section as those get added, so this skill stays the one place that describes the whole shape of the kit.

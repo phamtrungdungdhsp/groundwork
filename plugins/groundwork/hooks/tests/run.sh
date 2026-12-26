@@ -358,6 +358,83 @@ if [ $? -eq 2 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: p
 printf '%s' "$(pbash 'git push origin release')" | GROUNDWORK_PROTECTED_BRANCHES='release' bash "$PERMS" >/dev/null 2>&1
 if [ $? -eq 2 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: perms: custom protected list not used"; fi
 
+echo "== layer check hook (layers.sh), test plan Task 6"
+LAYERS="$HOOKS/layers.sh"
+PLUGIN_CHECK="$HOOKS/../skills/backend-scaffold/scripts/check-layers.sh"
+# 4.C4 (plan 2026-12-21-1024): the fixture route moved to src/controllers/health/routes/ and the
+#       reason for 6.1 and 6.4 is now "controllers/health/ may use only infrastructure/http/".
+# layer_project NAME [clean|dirty] [script|noscript] -> sets P to a small Rust project with .groundwork/layers.
+layer_project() {
+  P="$WORK/$1"
+  mkdir -p "$P/.groundwork" "$P/src/controllers/health/routes" "$P/src/infrastructure/database" "$P/plans"
+  printf 'language=rust\nsrc=src\nvendors=\n' > "$P/.groundwork/layers"
+  printf 'pub fn pool() {}\n' > "$P/src/infrastructure/database/mod.rs"
+  if [ "$2" = dirty ]; then
+    printf 'use crate::infrastructure::database;\npub fn health() { database::pool(); }\n' > "$P/src/controllers/health/routes/health_route.rs"
+  else
+    printf 'pub fn health() {}\n' > "$P/src/controllers/health/routes/health_route.rs"
+  fi
+  if [ "$3" = script ]; then mkdir -p "$P/scripts"; cp "$PLUGIN_CHECK" "$P/scripts/check-layers.sh"; fi
+  printf '# readme\n' > "$P/README.md"; printf '# plan\n' > "$P/plans/x.md"
+}
+post_tool() { # post_tool TOOL FILE [CWD] -> PostToolUse JSON
+  jq -nc --arg t "$1" --arg f "$2" --arg c "${3:-$P}" '{hook_event_name:"PostToolUse", tool_name:$t, tool_input:{file_path:$f, content:"x", old_string:"a", new_string:"b", edits:[]}, tool_response:{}, cwd:$c}'
+}
+run_layers() { LOUT="$(printf '%s' "$1" | bash "$LAYERS" 2>&1 >/dev/null)"; LRC=$?; }
+lchk() { # lchk NAME CONDITION-RESULT(0 ok) DETAIL
+  if [ "$2" -eq 0 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: layers: $1"; [ -n "$3" ] && printf '  %s\n' "$3" | head -8; fi
+}
+
+# 6.1 Sửa file làm phạm luật thì Claude nhận lỗi
+layer_project l61 dirty script
+run_layers "$(post_tool Edit "$P/src/controllers/health/routes/health_route.rs")"
+lchk "6.1 violation: exit 2" "$([ "$LRC" -eq 2 ]; echo $?)" "exit $LRC: $LOUT"
+case "$LOUT" in *"controllers/health/ may use only infrastructure/http/"*) r=0 ;; *) r=1 ;; esac
+lchk "6.1 violation: reason shown" "$r" "$LOUT"
+case "$LOUT" in *"src/controllers/health/routes/health_route.rs:1:"*) r=0 ;; *) r=1 ;; esac
+lchk "6.1 violation: file:line shown" "$r" "$LOUT"
+case "$LOUT" in *"Move the code"*) r=0 ;; *) r=1 ;; esac
+lchk "6.1 violation: tells Claude to fix the layer" "$r" "$LOUT"
+
+# 6.2 Sửa file đúng luật thì im lặng
+layer_project l62 clean script
+for tool in Edit Write MultiEdit; do
+  run_layers "$(post_tool "$tool" "$P/src/controllers/health/routes/health_route.rs")"
+  lchk "6.2 clean $tool: exit 0, silent" "$([ "$LRC" -eq 0 ] && [ -z "$LOUT" ]; echo $?)" "exit $LRC: $LOUT"
+done
+
+# 6.3 Hook không làm gì khi không áp dụng
+layer_project l63 dirty script
+rm "$P/.groundwork/layers"
+run_layers "$(post_tool Edit "$P/src/controllers/health/routes/health_route.rs")"
+lchk "6.3 no config: exit 0, silent" "$([ "$LRC" -eq 0 ] && [ -z "$LOUT" ]; echo $?)" "exit $LRC: $LOUT"
+layer_project l63b dirty script
+run_layers "$(post_tool Edit "$P/README.md")"
+lchk "6.3 README at the root: exit 0, silent" "$([ "$LRC" -eq 0 ] && [ -z "$LOUT" ]; echo $?)" "exit $LRC: $LOUT"
+run_layers "$(post_tool Write "$P/plans/x.md")"
+lchk "6.3 file in plans/: exit 0, silent" "$([ "$LRC" -eq 0 ] && [ -z "$LOUT" ]; echo $?)" "exit $LRC: $LOUT"
+run_layers "$(jq -nc --arg c "$P" '{hook_event_name:"PostToolUse", tool_name:"Bash", tool_input:{command:"echo x > src/controllers/health/routes/health_route.rs"}, tool_response:{}, cwd:$c}')"
+lchk "6.3 Bash tool: exit 0, silent" "$([ "$LRC" -eq 0 ] && [ -z "$LOUT" ]; echo $?)" "exit $LRC: $LOUT"
+
+# 6.4 Dự án không có script riêng thì dùng bản trong plugin
+layer_project l64 dirty noscript
+run_layers "$(post_tool Edit "$P/src/controllers/health/routes/health_route.rs")"
+case "$LOUT" in *"controllers/health/ may use only infrastructure/http/"*) r=0 ;; *) r=1 ;; esac
+lchk "6.4 plugin's check used: exit 2 with the reason" "$([ "$LRC" -eq 2 ] && [ "$r" -eq 0 ]; echo $?)" "exit $LRC: $LOUT"
+
+# 6.5 Dự án có script riêng thì script đó thắng
+layer_project l65 clean noscript
+mkdir -p "$P/scripts"; printf '#!/usr/bin/env bash\necho "custom check"\nexit 1\n' > "$P/scripts/check-layers.sh"
+run_layers "$(post_tool Edit "$P/src/controllers/health/routes/health_route.rs")"
+case "$LOUT" in *"custom check"*) r=0 ;; *) r=1 ;; esac
+lchk "6.5 project's own check wins: exit 2 with its output" "$([ "$LRC" -eq 2 ] && [ "$r" -eq 0 ]; echo $?)" "exit $LRC: $LOUT"
+
+# 6.6 Hook đã đăng ký (the rest of 6.6 is this whole file passing)
+r="$(jq -r '[.hooks.PostToolUse[] | select(.matcher == "Edit|Write|MultiEdit") | .hooks[].command | select(test("layers\\.sh"))] | length' "$HOOKS/hooks.json" 2>/dev/null)"
+lchk "6.6 hooks.json registers layers.sh for Edit|Write|MultiEdit" "$([ "${r:-0}" -ge 1 ]; echo $?)" "found $r"
+r="$(jq -r '.description' "$HOOKS/hooks.json" | grep -ci 'layer check')"
+lchk "6.6 hooks.json description mentions the layer check" "$([ "${r:-0}" -ge 1 ]; echo $?)" ""
+
 echo
 echo "passed: $PASS  failed: $FAIL"
 [ $FAIL -eq 0 ]
