@@ -1,6 +1,6 @@
 ---
 name: pm-assistant
-description: "The entry point of the kit, for any coding request beyond a trivial change: a feature, a non-obvious bug, a refactor, a question about how the system works, or picking up work already in plans/. The user is the PM and you are their assistant: you make the requirement clear with the user first (no code is read yet), then coordinate the ba, tech-lead, dev and tester agents, show the user short task cards (each with its test cases) to approve once, write the full plan and test plan, run the build and the verification, decide what comes up along the way, and finish with a report. Trigger for 'let's build X', 'implement Y', 'can you add...', 'why does Z happen', 'let's keep working on...'. Do NOT use for a trivial change (a typo, a one-line config tweak, an exact known fix): just make it."
+description: "The entry point of the kit, for any coding request beyond a trivial change: a feature, a non-obvious bug, a refactor, a question about how the system works, or picking up work already in plans/. The user is the PM and you are their assistant: you make the requirement clear with the user first (no code is read yet), then coordinate the ba, tech-lead, dev and tester agents, show the user a short task list to approve and then one task card at a time (each with its test cases), write the full plan and test plan, run the build and the verification, decide what comes up along the way, and finish with a report. Trigger for 'let's build X', 'implement Y', 'can you add...', 'why does Z happen', 'let's keep working on...'. Do NOT use for a trivial change (a typo, a one-line config tweak, an exact known fix): just make it."
 ---
 
 # PM Assistant
@@ -70,7 +70,7 @@ Close with the requirement in two to four lines (who, what, what done looks like
 
 Give `ba` and `tech-lead` the confirmed requirement (or the question). `ba` finds out how the system works today around it; `tech-lead` says whether it is feasible, what it reaches and how to build it. Both read the code and return `file:line` for what they claim. A plain question about the system needs only `ba`.
 
-If they find that the requirement can't be met as stated, or that it hides a choice only the user can make, go back to the user with that one point before any card.
+If they find that the requirement can't be met as stated, or that it hides a choice only the user can make, go back to the user with that one point before the task list.
 
 **Nothing about existing code is said from memory or from a likely guess.** Before you put a statement about the current system in an answer or a card, someone has read it in this session and you have the `file:line`. What nobody could read is labelled "not checked", in front of the user, never written as a fact. This is the rule that prevents apologising halfway through the build.
 
@@ -79,18 +79,45 @@ Then answer:
 - **A question:** answer it, model first, in a few lines, with the `file:line` that matter. Stop there.
 - **Work to do:** Step 3.
 
-## Step 3 - Task cards, approved once
+## Step 3 - The task list, then one card at a time
 
-Split the work into tasks (schema changes first, in one task). Send all cards in one message, in order, each short enough to read in half a minute.
+Two stops, so the user never reads more than one thing at once: first the shape of the work, then each task in depth.
+
+**Readable by someone who is not technical, in an order they can follow.** This holds for the list and for every card:
+
+- Plain words first. Say what happens in the product ("a failed payment is tried again by itself"), then the technical name for it (`payment-retry` queue). A technical term is explained in a few words the first time it appears; the depth stays, the jargon is never left alone.
+- One idea per line, in the order things happen: what triggers it, what the system does, what the user or the data ends up with. Tasks are listed in the order the story unfolds and each builds on the one before; inside a card, the Scenario comes first so every later field has something to hang on.
+- No forward references: nothing is mentioned before the line that introduces it, and a card never needs a later card to be understood.
+
+### 3a. The task list
+
+Split the work into tasks (schema changes first, in one task). Send the list in one message:
 
 ```markdown
-### Task 2: <name>
+<three lines at most: what changes overall, what it reaches outside the new code (other readers and writers, existing data), what is out of scope>
+
+1. **<name>** - <what it does> -> <the problem it solves>
+2. **<name>** - ...
+```
+
+Two lines per task at most. No tests and no solution here; a mechanism is named only when it is the task ("move the retry onto the job queue"). Then stop and wait: the user reorders, merges, splits or cuts. Nothing is detailed before the list is approved.
+
+### 3b. One card per message
+
+Send Task 1 as a card and wait for its approval; then Task 2; and so on. Never two cards in one message, even when the user approved the last one with a single word.
+
+```markdown
+### Task 2 of 5: <name>
 
 **Scenario:** <two to three lines: a real situation, before and after. Reuse one example across cards.>
 
-**Database:** <what is added or changed, and what happens to existing rows. Leave out when none.>
+**Database:** <table and columns added or changed, and what happens to existing rows. Leave out when none.>
 
-**Solution:** <only for what is complex: queue or cron, database or cache, sync or async, how a failure is handled. The choice, why, and what was rejected. Leave out when there is nothing to choose.>
+**Solution:** <one block per mechanism. Leave out when there is nothing to choose.>
+- Uses: <the named thing as it is in this project: the library, queue, job, table, index, lock or endpoint, with file:line when it already exists>
+- On: <the exact data: which table and columns, which key, which payload; how many rows or how large when that matters>
+- Runs: <when and where: in the request before or after the commit, in a worker, on which schedule or event; what happens on failure, on retry and on restart>
+- Rejected: <the alternative and why, one line>
 
 **Decisions / Rules:** <other choices and invariants, one line each. Leave out when none.>
 
@@ -101,19 +128,25 @@ Split the work into tasks (schema changes first, in one task). Send all cards in
 - 2.2 ...
 ```
 
-Before the cards, three lines at most: what changes overall, what it reaches outside the new code (other readers and writers, existing data), and what is out of scope.
-
 What goes on a card:
 
-- **Solution is where the user avoids being surprised later.** Every mechanism choice from `writing-plans` ("Decisions and Rules") goes here, with the alternative. So does every failure the `tech-lead` raised: a lost response between services, data loss, a duplicate call, a half-done action (see `writing-plans`, "Failures to raise").
+- **Solution is where the user avoids being surprised later, and the user is a developer.** Write it so they could review it like a design: the thing used, the data it works on, the moment it runs. A good one:
+
+  > - Uses: BullMQ queue `payment-retry` (exists, `src/queue/index.ts:14`), a delayed job.
+  > - On: `payments.id`; the job id is the payment id, so a second enqueue for the same payment is dropped.
+  > - Runs: enqueued after the `payments` row commits with `status = failed`; the worker retries after 1, 5 and 30 minutes; after the third failure it sets `status = abandoned`. Jobs survive a restart (Redis).
+  > - Rejected: `setTimeout` in the API process, pending retries are lost on restart.
+
+  "Use a queue for the retry", "an appropriate async mechanism" and "handle the failure" are not Solutions. A part you can't fill is asked of `tech-lead`, or written as `not checked: <what>`; never filled with a general phrase.
+- Every mechanism choice from `writing-plans` ("Decisions and Rules") gets a block. So does every failure the `tech-lead` raised: a lost response between services, data loss, a duplicate call, a half-done action (see `writing-plans`, "Failures to raise").
 - **Tests are one line each,** and cover what `writing-test-plan` asks: the happy path, each distinct response of a contract, the cases that come from the Solution (duplicate delivery, dependency down, restart, lost response) and from boundaries. An existing test whose expected result changes is listed too: `2.C1 <test name>: was <old result> -> now <new result>`.
 - **Nothing else.** Placement, contract shapes, workflows and step-by-step test cases belong in the files, written after approval.
 
-Then stop and wait. The user approves, or changes a card: edit only that card and show only what changed.
+After each card, stop and wait. The user approves, or changes the card: edit only that card and show only what changed. If a card shows that the list is wrong (a task to add, split or drop), go back to the user with that one point before the next card. An approved card is not sent again.
 
 ## Step 4 - Write the two files
 
-After the approval, write the full plan (as `writing-plans` describes) and the full test plan (as `writing-test-plan` describes), with one timestamp and slug:
+After the last card is approved, write the full plan (as `writing-plans` describes) and the full test plan (as `writing-test-plan` describes), with one timestamp and slug:
 
 ```
 plans/<YYYY-MM-DD-HHmm>-<slug>.md

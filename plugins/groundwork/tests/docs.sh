@@ -91,9 +91,9 @@ t_2_3() {
 # 7.1 Version đồng bộ ở mọi nơi
 # 5.C3 (plan 2026-12-26-1023): the version is 0.13.2.
 t_7_1() {
-  need "plugin.json 0.13.2" has "$PLUGIN/plugin.json" '"version": "0\.13\.2"'
-  need ".claude-plugin/plugin.json 0.13.2" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.13\.2"'
-  need "marketplace.json 0.13.2" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.13\.2"'
+  need "plugin.json 0.14.0" has "$PLUGIN/plugin.json" '"version": "0\.14\.0"'
+  need ".claude-plugin/plugin.json 0.14.0" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.14\.0"'
+  need "marketplace.json 0.14.0" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.14\.0"'
   need "README: backend-clean-architecture" has "$ROOT/README.md" 'backend-clean-architecture'
   need "README: backend-scaffold" has "$ROOT/README.md" 'backend-scaffold'
   need "README: layer check hook" has "$ROOT/README.md" 'layers\.sh'
@@ -247,16 +247,24 @@ t_m3_1() {
     need "card has **$k:**" has "$PM" "^\*\*$k:\*\*"
   done
   need "tests are one line each" has "$PM" 'Tests are one line each'
-  need "all cards in one message" has "$PM" 'all cards in one message'
+  for k in 'Uses' 'On' 'Runs' 'Rejected'; do
+    need "solution has $k:" has "$PM" "^- $k: "
+  done
+  need "general solutions are refused" has "$PM" 'are not Solutions'
+  need "tech-lead returns Uses / On / Runs" has "$AGENTS/tech-lead.md" '^  - Runs: '
   need "frontmatter name" has "$PM" '^name: pm-assistant$'
   need "files are written in English" has "$PM" 'Everything written to a file is in English'
 }
 
 # 3.2 Một lần duyệt, sau đó mới viết hai file
 t_m3_2() {
-  need "cards are approved once" has "$PM" '^## Step 3 - Task cards, approved once'
-  need "stop and wait after the cards" has "$PM" 'Then stop and wait'
-  need "files are written after the approval" has "$PM" 'After the approval, write the full plan'
+  need "readable by a non-technical reader, in order" has "$PM" 'Readable by someone who is not technical, in an order they can follow'
+  need "task list comes first" has "$PM" '^### 3a. The task list'
+  need "no detail before the list is approved" has "$PM" 'Nothing is detailed before the list is approved'
+  need "one card per message" has "$PM" '^### 3b. One card per message'
+  need "never two cards in one message" has "$PM" 'Never two cards in one message'
+  need "stop and wait after each card" has "$PM" 'After each card, stop and wait'
+  need "files are written after the approval" has "$PM" 'After the last card is approved, write the full plan'
   need "no second approval" has "$PM" "don't need a second approval"
   need "files only spell out the cards" has "$PM" 'The files only spell out the cards'
   need "a new decision goes back to the user" has "$PM" 'go back to the user'
@@ -337,7 +345,7 @@ t_m4_4() {
   hits="$(grep -rnE 'feature-development|pair-development|pair-planning|`discovery`' "$PLUGIN/skills" "$PLUGIN/agents" "$PLUGIN/hooks/hooks.json" "$PLUGIN/hooks/session-start.sh" "$ROOT/.claude-plugin/marketplace.json" "$PLUGIN/plugin.json" "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null)"
   need "no file names a removed skill: $(printf '%s' "$hits" | head -3 | tr '\n' ' ')" test -z "$hits"
   need "verify-change reports to the coordinator" has "$PLUGIN/skills/verify-change/SKILL.md" 'report to the coordinator'
-  need "course-correct uses cards approved once" has "$PLUGIN/skills/course-correct/SKILL.md" '^## Step 4 - Correction cards, approved once'
+  need "course-correct: list, then one card at a time" has "$PLUGIN/skills/course-correct/SKILL.md" '^## Step 4 - The correction list, then one card at a time'
 }
 
 # 5.1 Bốn skill cũ không còn

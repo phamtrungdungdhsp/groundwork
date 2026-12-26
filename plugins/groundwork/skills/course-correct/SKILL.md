@@ -31,14 +31,14 @@ Then trace what it touches: which original tasks, Contracts, Decisions and test-
 
 It is probably too big for a correction if it breaks one of the original Assumptions, changes the original Goal, changes a Contract others already depend on, or reworks most of the tasks. Tell the user what you found and let them decide; don't push on.
 
-## Step 4 - Correction cards, approved once
+## Step 4 - The correction list, then one card at a time
 
-Show the correction as task cards, as `pm-assistant` Step 3 describes, with two additions per card:
+Show the correction the way `pm-assistant` Step 3 describes: first the short list of what changes, approved; then one card per message. A correction with a single task skips the list. Two additions per card:
 
 - **Changes:** how it relates to the original ("replaces the Contract of original Task 2", "amends step 3 of original Task 3", "new").
 - In **Tests**, the original IDs it removes or replaces (`2.3 -> replaced by 5.1`), and the ones that must still hold.
 
-The Scenario says what was wrong before and what is true after. Then stop and wait for the approval.
+The Scenario says what was wrong before and what is true after. After each card, stop and wait for the approval.
 
 ## Step 5 - Write the two files
 

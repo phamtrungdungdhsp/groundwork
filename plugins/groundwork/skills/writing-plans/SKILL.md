@@ -80,7 +80,7 @@ Task order: Task 1 -> Task 2 -> ... (only when it isn't a simple chain)
 
 **Contract:** (when the task creates or changes something others call) the input and output shape, with its error cases.
 
-**Decisions:** (when there is a real choice) one line each: the choice, the reason, what was rejected.
+**Decisions:** (when there is a real choice) per mechanism: what it uses (the named queue, job, table, index, lock or endpoint), on which data (table and columns, key, payload), when and where it runs (and what happens on failure, retry and restart), and what was rejected and why. Keep everything the approved card said.
 
 **Rules:** (when something must always hold) one line each.
 

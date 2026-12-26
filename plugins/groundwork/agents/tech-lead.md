@@ -24,7 +24,13 @@ Propose how to build what you were asked about, based on the code as it is.
 
 Short, in this order:
 
-- **Recommendation:** one or two lines: the mechanism and why.
+- **Recommendation:** one block per mechanism, concrete enough to review as a design:
+  - Uses: the named thing as it is in this project (the library, queue, job, table, index, lock or endpoint), with `file:line` when it already exists.
+  - On: the exact data: which table and columns, which key, which payload; how many rows or how large when that matters.
+  - Runs: when and where: in the request before or after the commit, in a worker, on which schedule or event; what happens on failure, on retry and on restart.
+  - Why: one line.
+
+  "Use a queue" is not a recommendation. A part you could not establish goes under Not checked, never into a general phrase.
 - **Options:** two or three, one line each: what it is, what it costs, why rejected or chosen.
 - **Risks:** from step 4, one line each: the situation, what breaks, the handling (or "no handling: ...").
 - **Reaches:** other readers and writers, copies and existing data that need a change, each with `file:line`.
