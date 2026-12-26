@@ -89,11 +89,11 @@ t_2_3() {
 }
 
 # 7.1 Version đồng bộ ở mọi nơi
-# 5.C3 (plan 2026-12-26-1023): the version is 0.13.0.
+# 5.C3 (plan 2026-12-26-1023): the version is 0.13.1.
 t_7_1() {
-  need "plugin.json 0.13.0" has "$PLUGIN/plugin.json" '"version": "0\.13\.0"'
-  need ".claude-plugin/plugin.json 0.13.0" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.13\.0"'
-  need "marketplace.json 0.13.0" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.13\.0"'
+  need "plugin.json 0.13.1" has "$PLUGIN/plugin.json" '"version": "0\.13\.1"'
+  need ".claude-plugin/plugin.json 0.13.1" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.13\.1"'
+  need "marketplace.json 0.13.1" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.13\.1"'
   need "README: backend-clean-architecture" has "$ROOT/README.md" 'backend-clean-architecture'
   need "README: backend-scaffold" has "$ROOT/README.md" 'backend-scaffold'
   need "README: layer check hook" has "$ROOT/README.md" 'layers\.sh'
@@ -274,6 +274,7 @@ t_m3_3() {
   need "marker stays after a hard stop" has "$PM" 'Leave `plans/\.groundwork-active` in place'
   need "writes every decision down" has "$PM" 'Write every decision down'
   need "only the coordinator edits the test plan" has "$PM" 'Only you edit the test plan'
+  need "the coordinator does not read the project to answer" has "$PM" "You don't read the project to answer; agents do"
   need "routing table: ba, tech-lead, dev, tester" has "$PM" '`ba` and `tech-lead`'
   need "tester gets only the three paths" has "$PM" 'only the plan, the test plan and the verification file path'
 }

@@ -18,8 +18,9 @@ The user is the PM: they say what they need, approve the tasks and accept the re
 | Plan and test plan | you, with agents reading the code for you |
 | Code | `dev`, following `test-driven-development` |
 | Testing, verification | `tester`, following `verify-change` (and `role-play-testing`) |
-| A simple question, a trivial change | you, no agents |
+| Something you can answer or do without opening the project (general knowledge, a typo in a file the user named) | you, no agents |
 
+- **You don't read the project to answer; agents do.** A question about how the system works, what is missing or how to build something goes to `ba` (and `tech-lead`), however simple it looks. You open a file only to check what an agent cited. Reading it all yourself fills your context and leaves nobody to check you.
 - Only you talk to the user. Agents report to you; check what they return (open the file they cite when a claim matters) before you repeat it.
 - Give each agent what it needs and no more: the question or task, where to look, what you already know. The tester gets only the plan, the test plan and the verification file path.
 - Call agents in parallel when their work doesn't overlap.
