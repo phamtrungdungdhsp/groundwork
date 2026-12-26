@@ -445,8 +445,10 @@ SOUT="$(ss_in startup | bash "$SESSION" 2>&1)"; SRC=$?
 r=0
 for want in 'the user is the PM and you are their assistant' 'FIRST, for every request about this project' \
             'load the skill `groundwork:pm-assistant` and follow it, before you read a file or run a command' \
-            'how it works today, what is missing -> agent `groundwork:ba`' \
-            'Solution or technical design -> agents `groundwork:ba` and `groundwork:tech-lead`' 'Plan and test plan -> you write them' \
+            'first make the requirement clear with the user yourself' 'No agent and no code reading yet' \
+            'Agents come after the user confirms the requirement' \
+            '(how it works, why something happens, what is missing) -> agent `groundwork:ba`, right away' \
+            'the solution -> agents `groundwork:ba` and `groundwork:tech-lead`, once the requirement is confirmed' 'Plan and test plan -> you write them' \
             'Code -> agent `groundwork:dev`' 'Testing and verification -> agent `groundwork:tester`' \
             "Reading the project to answer is the agents' job, not yours" 'without opening the project' \
             'Never state something about existing code that nobody read'; do

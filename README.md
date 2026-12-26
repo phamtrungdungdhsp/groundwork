@@ -11,8 +11,9 @@ In Claude Code the plugin is on in every session, in every project: a `SessionSt
 
 | You ask about | Claude calls |
 |---------------|--------------|
-| The business, how something works today | `ba` |
-| A solution, a technical design | `ba` and `tech-lead` |
+| Something to build or change | nobody yet: Claude makes the requirement clear with you first |
+| How something works today, what is missing | `ba` |
+| Whether it is feasible, and the solution | `ba` and `tech-lead`, once you confirm the requirement |
 | A plan and test plan | nobody: Claude writes them, after agents have read the code |
 | Code | `dev` (test-driven) |
 | Testing | `tester` (evidence required) |
@@ -20,7 +21,7 @@ In Claude Code the plugin is on in every session, in every project: a `SessionSt
 
 For real work, `pm-assistant` runs the flow:
 
-1. **Understand, from the code.** `ba` and `tech-lead` read the code. Nothing Claude tells you about the existing system is a guess: each fact comes with `file:line`, and what nobody read is labelled "not checked".
+1. **The requirement first, then the code.** Like a PM with a client: for something to build or change, Claude first makes the requirement clear with you (what it understood, its own view, only the questions that change what gets built) and reads no code yet; it asks `ba` only when the discussion depends on one fact about the current system. Once you confirm the requirement, `ba` and `tech-lead` read the code to say whether it is feasible and how to build it. A question about the system as it is goes to `ba` right away. Nothing Claude tells you about the existing system is a guess: each fact comes with `file:line`, and what nobody read is labelled "not checked".
 2. **Task cards, approved once.** All tasks in one message, each a short card: Scenario, Database change, Solution (queue or cron, database or cache, how a lost response or data loss is handled, with what was rejected), Decisions / Rules, the code facts it stands on, and its test cases at one line each. You approve, or change a card.
 3. **The two files.** Claude writes the full plan (`plans/<timestamp>-<slug>.md`) and test plan (`-test-plan.md`), which only spell out the cards. No second approval; they are there for the agents and for you to review later.
 4. **Build and verify.** `dev` builds each task test first; a fresh `tester` then checks every case on the real running system and saves evidence to `-verification.md`. Bugs and missing cases are Claude's to decide; it asks you only on a real 50/50 or when it would change something you approved.

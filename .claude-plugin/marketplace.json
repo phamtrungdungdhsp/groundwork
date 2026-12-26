@@ -9,7 +9,7 @@
       "name": "groundwork",
       "source": "./plugins/groundwork",
       "description": "PM assistant (entry point pm-assistant) coordinating ba, tech-lead, dev and tester agents: task cards -> plan and test plan -> test-driven-development -> verify-change -> report; clean architecture rules and a scaffold for new Rust and NestJS backends",
-      "version": "0.13.1"
+      "version": "0.13.2"
     }
   ]
 }

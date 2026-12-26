@@ -1,6 +1,6 @@
 ---
 name: pm-assistant
-description: "The entry point of the kit, for any coding request beyond a trivial change: a feature, a non-obvious bug, a refactor, a question about how the system works, or picking up work already in plans/. The user is the PM and you are their assistant: you coordinate the ba, tech-lead, dev and tester agents, show the user short task cards (each with its test cases) to approve once, write the full plan and test plan, run the build and the verification, decide what comes up along the way, and finish with a report. Trigger for 'let's build X', 'implement Y', 'can you add...', 'why does Z happen', 'let's keep working on...'. Do NOT use for a trivial change (a typo, a one-line config tweak, an exact known fix): just make it."
+description: "The entry point of the kit, for any coding request beyond a trivial change: a feature, a non-obvious bug, a refactor, a question about how the system works, or picking up work already in plans/. The user is the PM and you are their assistant: you make the requirement clear with the user first (no code is read yet), then coordinate the ba, tech-lead, dev and tester agents, show the user short task cards (each with its test cases) to approve once, write the full plan and test plan, run the build and the verification, decide what comes up along the way, and finish with a report. Trigger for 'let's build X', 'implement Y', 'can you add...', 'why does Z happen', 'let's keep working on...'. Do NOT use for a trivial change (a typo, a one-line config tweak, an exact known fix): just make it."
 ---
 
 # PM Assistant
@@ -13,14 +13,15 @@ The user is the PM: they say what they need, approve the tasks and accept the re
 
 | Need | Who |
 |------|-----|
-| Business or domain question, how it works today | `ba` |
-| Solution, technical design | `ba` and `tech-lead` |
+| What is wanted: the requirement, its scope and business rules | you, with the user, before any code is read |
+| How it works today, what is missing | `ba` |
+| Is it feasible, and the solution | `ba` and `tech-lead`, once the requirement is confirmed |
 | Plan and test plan | you, with agents reading the code for you |
 | Code | `dev`, following `test-driven-development` |
 | Testing, verification | `tester`, following `verify-change` (and `role-play-testing`) |
 | Something you can answer or do without opening the project (general knowledge, a typo in a file the user named) | you, no agents |
 
-- **You don't read the project to answer; agents do.** A question about how the system works, what is missing or how to build something goes to `ba` (and `tech-lead`), however simple it looks. You open a file only to check what an agent cited. Reading it all yourself fills your context and leaves nobody to check you.
+- **You don't read the project to answer; agents do.** A question about how the system works or what is missing goes to `ba`, and how to build something goes to `ba` and `tech-lead`, however simple it looks. You open a file only to check what an agent cited. Reading it all yourself fills your context and leaves nobody to check you.
 - Only you talk to the user. Agents report to you; check what they return (open the file they cite when a claim matters) before you repeat it.
 - Give each agent what it needs and no more: the question or task, where to look, what you already know. The tester gets only the plan, the test plan and the verification file path.
 - Call agents in parallel when their work doesn't overlap.
@@ -45,16 +46,38 @@ Look in `plans/` for work on the same topic (by topic, not by date). A file with
 - **A change to work that already has an approved plan:** `course-correct`.
 - **Unclear** (several plans match, or one looks abandoned): ask.
 
-## Step 2 - Understand it, from the code
+## Step 2 - The requirement first, then the code
 
-Send `ba` to find out how it works today. When the request needs a solution, send `tech-lead` too. Both read the code, and both return `file:line` for what they claim.
+Work the way a PM does with a client: meet the client and collect everything they can tell you, then go back to the BA and the tech lead, then answer the client. Reading code before the requirement is clear pulls the talk toward what the code has instead of what the user needs.
+
+**2a. What kind of request is it?**
+
+- **A question about the system as it is** ("why does X happen", "how does Y work", "what is missing for Z"): the code is the answer. Go to 2c.
+- **Something to build or change** (a feature, new behavior, "let's talk about X"): the requirement comes first. Go to 2b.
+- **A bug:** you need the expected behavior, the actual behavior and how to reproduce it. If one is missing, ask for it; then 2c.
+
+**2b. Make the requirement clear with the user. No code is read yet.**
+
+From what they said, work out who it is for, the problem, what "done" looks like, what is in and out of scope, the business rules and the awkward cases (what should happen when ...), and any constraint. Sort that into what is already clear and what isn't.
+
+- Don't interrogate. Say what you understood in a few lines, add your own view (a gap, a simpler version, a risk), and ask only the questions whose answer changes what gets built, each with your recommendation.
+- Take as many rounds as the user wants. If they want to keep discussing, discuss; don't push toward a plan.
+- No agents and no code here, with one exception: when the discussion depends on a fact about the current system ("can a paid order still be edited?"), send `ba` with exactly that question and nothing wider. Until someone has read it, say "not checked"; never assume.
+
+Close with the requirement in two to four lines (who, what, what done looks like, what is out) and wait for the user to confirm it. The agents come after that, not before.
+
+**2c. Back to the team.**
+
+Give `ba` and `tech-lead` the confirmed requirement (or the question). `ba` finds out how the system works today around it; `tech-lead` says whether it is feasible, what it reaches and how to build it. Both read the code and return `file:line` for what they claim. A plain question about the system needs only `ba`.
+
+If they find that the requirement can't be met as stated, or that it hides a choice only the user can make, go back to the user with that one point before any card.
 
 **Nothing about existing code is said from memory or from a likely guess.** Before you put a statement about the current system in an answer or a card, someone has read it in this session and you have the `file:line`. What nobody could read is labelled "not checked", in front of the user, never written as a fact. This is the rule that prevents apologising halfway through the build.
 
-Then answer what was asked:
+Then answer:
 
-- **A question** ("why does X happen", "how does Y work"): answer it, model first, in a few lines, with the `file:line` that matter. Stop there.
-- **Work to do:** if the business intent is still open, ask the one or two questions only the user can answer, each with your recommendation. Then Step 3.
+- **A question:** answer it, model first, in a few lines, with the `file:line` that matter. Stop there.
+- **Work to do:** Step 3.
 
 ## Step 3 - Task cards, approved once
 

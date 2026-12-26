@@ -89,11 +89,11 @@ t_2_3() {
 }
 
 # 7.1 Version đồng bộ ở mọi nơi
-# 5.C3 (plan 2026-12-26-1023): the version is 0.13.1.
+# 5.C3 (plan 2026-12-26-1023): the version is 0.13.2.
 t_7_1() {
-  need "plugin.json 0.13.1" has "$PLUGIN/plugin.json" '"version": "0\.13\.1"'
-  need ".claude-plugin/plugin.json 0.13.1" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.13\.1"'
-  need "marketplace.json 0.13.1" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.13\.1"'
+  need "plugin.json 0.13.2" has "$PLUGIN/plugin.json" '"version": "0\.13\.2"'
+  need ".claude-plugin/plugin.json 0.13.2" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.13\.2"'
+  need "marketplace.json 0.13.2" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.13\.2"'
   need "README: backend-clean-architecture" has "$ROOT/README.md" 'backend-clean-architecture'
   need "README: backend-scaffold" has "$ROOT/README.md" 'backend-scaffold'
   need "README: layer check hook" has "$ROOT/README.md" 'layers\.sh'
@@ -290,6 +290,11 @@ t_m3_4() {
 
 # 3.6 Đọc code trước khi lên thẻ
 t_m3_6() {
+  need "requirement first, then the code" has "$PM" '^## Step 2 - The requirement first, then the code'
+  need "no code is read while the requirement is open" has "$PM" 'Make the requirement clear with the user\. No code is read yet'
+  need "ba only for one fact during the discussion" has "$PM" 'send `ba` with exactly that question and nothing wider'
+  need "the user confirms the requirement before agents" has "$PM" 'wait for the user to confirm it\. The agents come after that'
+  need "a question about the system goes straight to the team" has "$PM" 'the code is the answer\. Go to 2c'
   need "nothing about existing code from memory" has "$PM" 'Nothing about existing code is said from memory'
   need "file:line required" has "$PM" 'file:line'
   need "not checked label" has "$PM" '"not checked"'
