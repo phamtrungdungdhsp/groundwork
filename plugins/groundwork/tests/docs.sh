@@ -91,9 +91,9 @@ t_2_3() {
 # 7.1 Version đồng bộ ở mọi nơi
 # 5.C3 (plan 2026-12-26-1023): the version is 0.13.2.
 t_7_1() {
-  need "plugin.json 0.14.0" has "$PLUGIN/plugin.json" '"version": "0\.14\.0"'
-  need ".claude-plugin/plugin.json 0.14.0" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.14\.0"'
-  need "marketplace.json 0.14.0" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.14\.0"'
+  need "plugin.json 0.15.0" has "$PLUGIN/plugin.json" '"version": "0\.15\.0"'
+  need ".claude-plugin/plugin.json 0.15.0" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.15\.0"'
+  need "marketplace.json 0.15.0" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.15\.0"'
   need "README: backend-clean-architecture" has "$ROOT/README.md" 'backend-clean-architecture'
   need "README: backend-scaffold" has "$ROOT/README.md" 'backend-scaffold'
   need "README: layer check hook" has "$ROOT/README.md" 'layers\.sh'
@@ -258,6 +258,24 @@ t_m3_1() {
 
 # 3.2 Một lần duyệt, sau đó mới viết hai file
 t_m3_2() {
+  need "solution says when it is our own code" has "$PM" 'Say when it is our own code'
+  need "the rest at once only when asked" has "$PM" 'only when the user asks for the rest at once'
+  need "a later card that changes an approved one is approved too" has "$PM" 'get that change approved too'
+  need "no code before the last card" has "$PM" 'No code is written before the last card is approved'
+  need "tester that can't write the verification file" has "$PM" "Copied by the coordinator from the tester's report"
+  need ".gitattributes keeps scripts on LF" has "$ROOT/.gitattributes" '^\*\.sh text eol=lf$'
+  need "CI runs the hook tests on Windows" has "$ROOT/.github/workflows/groundwork-tests.yml" 'windows-latest'
+  need "pm-assistant has the code map section" has "$PM" '^## The code map'
+  need "the map finds, it never answers" has "$PM" 'The map finds; it never answers'
+  need "first-time setup asks the user once" has "$PM" 'wait for their yes'
+  need "setup writes code-map.conf" has "$PM" 'app=<folder, from the project root>'
+  for k in ba tech-lead dev; do
+    need "$k starts from the code map" has "$AGENTS/$k.md" 'Start from the code map when there is one'
+    need "$k still reads the code" has "$AGENTS/$k.md" 'read the code before you claim anything about it'
+  done
+  need "README documents the code map" has "$ROOT/README.md" 'GROUNDWORK_CODE_MAP=0'
+  need "templates ignore the map" has "$PLUGIN/skills/backend-scaffold/templates/rust-axum-sqlx/.gitignore" '^\.groundwork/code-map\.md$'
+  need "templates ignore the map (nestjs)" has "$PLUGIN/skills/backend-scaffold/templates/nestjs-typeorm/.gitignore" '^\.groundwork/code-map\.md$'
   need "readable by a non-technical reader, in order" has "$PM" 'Readable by someone who is not technical, in an order they can follow'
   need "task list comes first" has "$PM" '^### 3a. The task list'
   need "no detail before the list is approved" has "$PM" 'Nothing is detailed before the list is approved'

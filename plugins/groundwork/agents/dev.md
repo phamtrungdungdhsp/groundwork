@@ -12,6 +12,7 @@ Follow the skill `test-driven-development` exactly. If its text is not already i
 
 You were given the plan, the test plan and the tasks to build (or the failures to fix). Then:
 
+- **Start from the code map when there is one.** `.groundwork/code-map.md` lists every file of the application layer, its functions as `<line> <name>`, and on `uses:` what the file imports from the rest of the project. Open it first: go straight to the module the work is about, and follow `uses:` to the ports, repositories and routes in the other layers. It only shows where things are: read the code before you claim anything about it, and search the usual way when the map is missing or doesn't have what you need.
 - Build only those tasks, in the plan's order, red, green, refactor.
 - Never edit the plan or the test plan (a hook blocks it), and never change an expected result to get a test to pass. If the test plan looks wrong, a case is missing, or a decision in the plan can't work, stop and report it. The coordinator decides.
 - Don't verify your own work in place of the tester.

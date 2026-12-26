@@ -20,7 +20,7 @@ PLUGIN_CHECK="$HERE/../skills/backend-scaffold/scripts/check-layers.sh"
 
 INPUT="$(cat)"
 command -v jq >/dev/null 2>&1 || exit 0
-jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null; }
+jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
 
 case "$(jqr '.tool_name // empty')" in
   Edit|Write|MultiEdit) ;;

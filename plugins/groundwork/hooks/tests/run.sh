@@ -2,7 +2,7 @@
 # Tests for the groundwork hooks. Run: bash plugins/groundwork/hooks/tests/run.sh
 # Feeds PreToolUse JSON to guard.sh (the command log guard) against throwaway project folders and checks
 # allow (exit 0) or block (exit 2), then tests the command logger (log.sh) and the evidence check
-# (check-evidence.sh), the layer check hook (layers.sh) and the session start hook (session-start.sh).
+# (check-evidence.sh), the layer check hook (layers.sh), the session start hook (session-start.sh) and the code map (code-map.sh).
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GUARD="$HOOKS/guard.sh"
@@ -469,11 +469,15 @@ lchk "1.2 hooks.json registers session-start.sh with no matcher (every source)" 
 o="$(ss_in startup | GROUNDWORK_PM=0 bash "$SESSION" 2>&1)"; c=$?
 lchk "1.3 GROUNDWORK_PM=0: exit 0, silent" "$([ "$c" -eq 0 ] && [ -z "$o" ]; echo $?)" "exit $c: $o"
 
-# 1.4 Thiếu jq, hoặc không có input: vẫn chạy
-NOJQ="$WORK/nojq"; mkdir -p "$NOJQ"
-for t in bash cat; do ln -s "$(command -v $t)" "$NOJQ/$t"; done
-o="$(ss_in startup | PATH="$NOJQ" bash "$SESSION" 2>&1)"; c=$?
-lchk "1.4 no jq on PATH: exit 0, same text" "$([ "$c" -eq 0 ] && [ "$o" = "$SOUT" ]; echo $?)" "exit $c"
+# 1.4 Thiếu jq: vẫn in vai, kèm một dòng cảnh báo; không có input: vẫn chạy
+# Not on Windows: bash and cat copied to another folder lose the DLLs next to them.
+if ! command -v cygpath >/dev/null 2>&1; then
+  NOJQ="$WORK/nojq"; mkdir -p "$NOJQ"
+  for t in bash cat; do ln -s "$(command -v $t)" "$NOJQ/$t"; done
+  o="$(ss_in startup | PATH="$NOJQ" bash "$SESSION" 2>&1)"; c=$?
+  case "$o" in *"the user is the PM and you are their assistant"*"Never state something about existing code that nobody read"*"groundwork WARNING: jq is not installed, so the hooks are off"*) r=0 ;; *) r=1 ;; esac
+  lchk "1.4 no jq on PATH: exit 0, the role and a warning that the hooks are off" "$([ "$c" -eq 0 ] && [ "$r" -eq 0 ]; echo $?)" "exit $c: $(printf '%s' "$o" | tail -3)"
+fi
 o="$(bash "$SESSION" </dev/null 2>&1)"; c=$?
 lchk "1.4 empty input: exit 0, same text" "$([ "$c" -eq 0 ] && [ "$o" = "$SOUT" ]; echo $?)" "exit $c"
 
@@ -640,6 +644,308 @@ out="$(printf '%s' "$(rfile groundwork:ba "$P/src/app.js")" | GROUNDWORK_ROLE_LI
 lchk "6.7 GROUNDWORK_ROLE_LIMITS=0: exit 0, silent" "$([ $c -eq 0 ] && [ -z "$out" ]; echo $?)" "exit $c: $out"
 r="$(jq -r '[.hooks.PreToolUse[] | select(.matcher | test("Agent")) | .hooks[].command | select(test("roles\\.sh"))] | length' "$HOOKS/hooks.json" 2>/dev/null)"
 lchk "6.7 hooks.json registers roles.sh for file tools, Bash and Agent" "$([ "${r:-0}" -ge 1 ]; echo $?)" "found $r"
+
+# ---- code map (code-map.sh) ----
+echo "== code map: the application layer as files, functions and imports"
+CODEMAP="$HOOKS/code-map.sh"
+map_of() { tail -n +6 "$1/.groundwork/code-map.md" 2>/dev/null; }
+mhas() { case "$(map_of "$1")" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
+
+# 1.1 Rust: methods carry their type, imports from the project only, the test module is left out
+M="$WORK/map-rs"; mkdir -p "$M/.groundwork" "$M/src/application/invoice"
+printf 'language=rust\nsrc=src\n' > "$M/.groundwork/layers"
+cat > "$M/src/application/invoice/invoice_usecase.rs" <<'EOF'
+use crate::common::ports::Mail;
+use crate::shared::{
+    overdue::is_overdue,
+    money,
+};
+use std::sync::Arc;
+use super::dto::InvoiceDto;
+
+pub struct InvoiceUsecase<M: Mail> { mail: M }
+
+impl<M: Mail> InvoiceUsecase<M> {
+    pub fn new(mail: M) -> Self { Self { mail } }
+
+    pub async fn create_invoice(&self, dto: InvoiceDto) -> Result<(), Error> {
+        fn inner_helper() {}
+        Ok(())
+    }
+    pub(crate) async fn send_reminder(
+        &self,
+    ) {}
+}
+
+pub trait Clock {
+    fn now(&self) -> u64;
+}
+
+fn total(lines: &[u32]) -> u32 { 0 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn creates() {}
+}
+EOF
+printf 'pub mod invoice_usecase;\n' > "$M/src/application/invoice/mod.rs"
+printf 'notes\n' > "$M/src/application/invoice/read me.txt"
+out="$(bash "$CODEMAP" "$M" 2>&1)"; c=$?
+lchk "map 1.1 rust: exit 0 and the path with counts" "$([ $c -eq 0 ] && [ "$out" = "$M/.groundwork/code-map.md (3 files, 5 functions)" ]; echo $?)" "exit $c: $out"
+want='## src/application/invoice/invoice_usecase.rs
+uses: common::ports::Mail, shared::{overdue::is_overdue, money}, super::dto::InvoiceDto
+12 InvoiceUsecase::new
+14 InvoiceUsecase::create_invoice
+18 InvoiceUsecase::send_reminder
+24 Clock::now
+27 total
+## src/application/invoice/mod.rs
+## src/application/invoice/read me.txt'
+lchk "map 1.1 rust: functions with lines, project imports, no test module, other files listed" "$([ "$(map_of "$M")" = "$want" ]; echo $?)" "$(map_of "$M")"
+lchk "map 1.1 header names the application folder" "$(head -1 "$M/.groundwork/code-map.md" | grep -qx '# Code map: src/application'; echo $?)" ""
+
+# 1.2 TypeScript: class methods, arrow properties, top-level functions; relative imports resolved; spec files out
+M="$WORK/map-ts"; mkdir -p "$M/.groundwork" "$M/src/application/member/dto"
+printf 'language=typescript\nframework=nestjs\nsrc=src\n' > "$M/.groundwork/layers"
+cat > "$M/src/application/member/member.service.ts" <<'EOF'
+import { Injectable } from '@nestjs/common';
+import { MailPort } from '../../common/ports/mail.port';
+import {
+  MemberRepository,
+  Other,
+} from '../../infrastructure/db/member.repository';
+import { Thing } from '@/shared/thing';
+
+@Injectable()
+export class MemberService {
+  constructor(
+    private readonly repo: MemberRepository,
+    private readonly mail: MailPort,
+  ) {}
+
+  @Trace()
+  async register(dto: RegisterDto): Promise<Member> {
+    if (dto.x) {
+      this.repo.save(dto);
+    }
+    return this.repo.find(1);
+  }
+
+  private static normalize<T>(email: T): T {
+    return email;
+  }
+
+  get(id: string) { return this.repo.find(id); }
+
+  handle = async (evt: Event) => {
+    await this.mail.send(evt);
+  };
+
+  abstract nope(): void;
+}
+
+export function helper(a: number) { return a; }
+export const toDto = (m: Member): Dto => ({ id: m.id });
+export const LIMIT = 5;
+export default async function main() {}
+EOF
+printf 'export class RegisterDto {\n  email: string;\n}\n' > "$M/src/application/member/dto/register.dto.ts"
+printf 'it("x", () => {});\n' > "$M/src/application/member/member.service.spec.ts"
+bash "$CODEMAP" "$M" >/dev/null 2>&1
+want='## src/application/member/dto/register.dto.ts
+## src/application/member/member.service.ts
+uses: src/common/ports/mail.port, src/infrastructure/db/member.repository, @/shared/thing
+17 MemberService.register
+24 MemberService.normalize
+28 MemberService.get
+30 MemberService.handle
+37 helper
+38 toDto
+40 main'
+lchk "map 1.2 typescript: methods, arrow properties, functions, resolved imports, no spec file" "$([ "$(map_of "$M")" = "$want" ]; echo $?)" "$(map_of "$M")"
+
+# 1.3 Go: receivers, generics, imports of the module only, _test.go out; folder from code-map.conf
+M="$WORK/map-go"; mkdir -p "$M/.groundwork" "$M/internal/app/order"
+printf '# where the use cases live\napp = internal/app  # confirmed by the user\n' > "$M/.groundwork/code-map.conf"
+printf 'module github.com/acme/shop\n\ngo 1.22\n' > "$M/go.mod"
+cat > "$M/internal/app/order/service.go" <<'EOF'
+package order
+
+import (
+	"context"
+
+	"github.com/acme/shop/internal/ports"
+	repo "github.com/acme/shop/internal/infra/pg"
+	"github.com/google/uuid"
+)
+
+type Service struct{ r ports.Repo }
+
+func NewService(r ports.Repo) *Service { return &Service{r: r} }
+
+func (s *Service) Create(ctx context.Context) error {
+	x := func() {}
+	x()
+	return nil
+}
+
+func (s Service) get(id string) {}
+
+func Map[T any](xs []T) []T { return xs }
+EOF
+printf 'package order\nfunc TestX(t *testing.T) {}\n' > "$M/internal/app/order/service_test.go"
+bash "$CODEMAP" "$M" >/dev/null 2>&1
+want='## internal/app/order/service.go
+uses: internal/ports, internal/infra/pg
+13 NewService
+15 Service.Create
+21 Service.get
+23 Map'
+lchk "map 1.3 go: receivers, generics, module imports, no _test.go, app= from code-map.conf" "$([ "$(map_of "$M")" = "$want" ]; echo $?)" "$(map_of "$M")"
+
+# 2.1 code-map.conf wins over layers; app=none means no map
+M="$WORK/map-conf"; mkdir -p "$M/.groundwork" "$M/src/application" "$M/core/usecases"
+printf 'language=rust\nsrc=src\n' > "$M/.groundwork/layers"
+printf 'fn a() {}\n' > "$M/src/application/a.rs"; printf 'fn b() {}\n' > "$M/core/usecases/b.rs"
+printf 'app=core/usecases/\n' > "$M/.groundwork/code-map.conf"
+bash "$CODEMAP" "$M" >/dev/null 2>&1
+lchk "map 2.1 code-map.conf wins over .groundwork/layers" "$(mhas "$M" '## core/usecases/b.rs' && ! mhas "$M" 'a.rs'; echo $?)" "$(map_of "$M")"
+rm -f "$M/.groundwork/code-map.md"; printf 'app=none\n' > "$M/.groundwork/code-map.conf"
+out="$(bash "$CODEMAP" "$M" 2>&1)"; c=$?
+lchk "map 2.1 app=none: exit 0, nothing written" "$([ $c -eq 0 ] && [ -z "$out" ] && [ ! -e "$M/.groundwork/code-map.md" ]; echo $?)" "exit $c: $out"
+
+# 2.2 No config: an error when asked by hand, silent as a hook; a bad folder is refused
+M="$WORK/map-none"; mkdir -p "$M/src"
+out="$(bash "$CODEMAP" "$M" 2>&1)"; c=$?
+lchk "map 2.2 no config, by hand: exit 1 and says what to write" "$([ $c -eq 1 ] && case "$out" in *"app=<application folder>"*) true ;; *) false ;; esac; echo $?)" "exit $c: $out"
+out="$(jq -nc --arg c "$M" '{cwd:$c}' | bash "$CODEMAP" 2>&1)"; c=$?
+lchk "map 2.2 no config, as a hook: exit 0, silent, no .groundwork folder" "$([ $c -eq 0 ] && [ -z "$out" ] && [ ! -e "$M/.groundwork" ]; echo $?)" "exit $c: $out"
+mkdir -p "$M/.groundwork"; printf 'app=../elsewhere\n' > "$M/.groundwork/code-map.conf"
+out="$(bash "$CODEMAP" "$M" 2>&1)"; c=$?
+lchk "map 2.2 a folder outside the project is refused" "$([ $c -eq 1 ] && [ ! -e "$M/.groundwork/code-map.md" ]; echo $?)" "exit $c: $out"
+printf 'app=src/missing\n' > "$M/.groundwork/code-map.conf"
+out="$(bash "$CODEMAP" "$M" 2>&1)"; c=$?
+lchk "map 2.2 a folder that does not exist: exit 1" "$([ $c -eq 1 ] && case "$out" in *"not found: src/missing"*) true ;; *) false ;; esac; echo $?)" "exit $c: $out"
+
+# 3.1 Hook mode: from a subfolder it finds the project above; from above several services it maps each
+M="$WORK/map-rs"; rm -f "$M/.groundwork/code-map.md"
+out="$(jq -nc --arg c "$M/src/application/invoice" '{cwd:$c}' | bash "$CODEMAP" 2>&1)"; c=$?
+lchk "map 3.1 hook from a subfolder: prints the map path of the project above" "$([ $c -eq 0 ] && [ "$out" = "$M/.groundwork/code-map.md" ] && [ -s "$M/.groundwork/code-map.md" ]; echo $?)" "exit $c: $out"
+MM="$WORK/map-mono"; mkdir -p "$MM/services/a/.groundwork" "$MM/services/a/src/application" "$MM/services/b/.groundwork" "$MM/services/b/app" "$MM/node_modules/x/.groundwork"
+printf 'src=src\n' > "$MM/services/a/.groundwork/layers"; printf 'fn a() {}\n' > "$MM/services/a/src/application/a.rs"
+printf 'app=app\n' > "$MM/services/b/.groundwork/code-map.conf"; printf 'package b\nfunc B() {}\n' > "$MM/services/b/app/b.go"
+printf 'app=.\n' > "$MM/node_modules/x/.groundwork/code-map.conf"
+out="$(jq -nc --arg c "$MM" '{cwd:$c}' | bash "$CODEMAP" 2>&1)"
+lchk "map 3.1 hook above two services: one map each, node_modules ignored" "$([ "$out" = "$MM/services/a/.groundwork/code-map.md
+$MM/services/b/.groundwork/code-map.md" ]; echo $?)" "$out"
+out="$(jq -nc --arg c "$MM" '{cwd:$c}' | bash "$CODEMAP" --quiet 2>&1)"
+lchk "map 3.1 --quiet prints nothing" "$([ -z "$out" ]; echo $?)" "$out"
+
+# 3.2 The map follows the code, and an unchanged map is not rewritten
+M="$WORK/map-rs"
+bash "$CODEMAP" --quiet "$M"; touch -t 202001010000 "$M/.groundwork/code-map.md"
+bash "$CODEMAP" --quiet "$M"
+lchk "map 3.2 unchanged code: the map file is left alone" "$([ -z "$(find "$M/.groundwork/code-map.md" -newermt '2021-01-01' 2>/dev/null)" ]; echo $?)" ""
+printf 'pub fn void_invoice() {}\n' > "$M/src/application/invoice/void.rs"
+bash "$CODEMAP" --quiet "$M"
+lchk "map 3.2 a new file with a function appears" "$(mhas "$M" '## src/application/invoice/void.rs
+1 void_invoice'; echo $?)" "$(map_of "$M")"
+rm "$M/src/application/invoice/void.rs"; bash "$CODEMAP" --quiet "$M"
+lchk "map 3.2 a deleted file disappears" "$(! mhas "$M" 'void.rs'; echo $?)" ""
+
+# 3.3 Switch, other awk, and the hook registration
+rm -f "$M/.groundwork/code-map.md"
+out="$(GROUNDWORK_CODE_MAP=0 bash "$CODEMAP" "$M" 2>&1)"; c=$?
+lchk "map 3.3 GROUNDWORK_CODE_MAP=0: exit 0, silent, nothing written" "$([ $c -eq 0 ] && [ -z "$out" ] && [ ! -e "$M/.groundwork/code-map.md" ]; echo $?)" "exit $c: $out"
+bash "$CODEMAP" --quiet "$M"; ref="$(map_of "$M")"
+for aw in mawk gawk busybox; do
+  command -v "$aw" >/dev/null 2>&1 || continue
+  AB="$WORK/awk-$aw"; mkdir -p "$AB"
+  if [ "$aw" = busybox ]; then printf '#!/bin/sh\nexec busybox awk "$@"\n' > "$AB/awk"; chmod +x "$AB/awk"; else ln -s "$(command -v "$aw")" "$AB/awk"; fi
+  for mm in map-rs map-ts map-go; do
+    before="$(map_of "$WORK/$mm")"; rm -f "$WORK/$mm/.groundwork/code-map.md"
+    PATH="$AB:$PATH" bash "$CODEMAP" --quiet "$WORK/$mm"
+    lchk "map 3.3 same map with $aw ($mm)" "$([ -n "$before" ] && [ "$(map_of "$WORK/$mm")" = "$before" ]; echo $?)" "$(map_of "$WORK/$mm" | head -5)"
+  done
+done
+r="$(jq -r '[.hooks.SubagentStop[].hooks[].command | select(test("code-map\\.sh"))] | length' "$HOOKS/hooks.json" 2>/dev/null)"
+lchk "map 3.3 hooks.json runs code-map.sh when an agent finishes" "$([ "${r:-0}" -ge 1 ]; echo $?)" "found $r"
+
+# 4.1 Session start: rebuilds the map and says where it is; without a map it gives the command
+M="$WORK/map-rs"; rm -f "$M/.groundwork/code-map.md"
+o="$(jq -nc --arg c "$M" '{hook_event_name:"SessionStart", source:"startup", cwd:$c}' | bash "$SESSION" 2>&1)"
+lchk "map 4.1 session start builds the map and names its path" "$([ -s "$M/.groundwork/code-map.md" ] && case "$o" in *"Code map: the application layer"*"$M/.groundwork/code-map.md"*"never evidence"*) true ;; *) false ;; esac; echo $?)" "$(printf '%s' "$o" | tail -4)"
+case "$SOUT" in *"Code map: none for this folder yet"*"$HOOKS/code-map.sh\" <project folder>"*) r=0 ;; *) r=1 ;; esac
+lchk "map 4.1 no map: session start gives the command to build one" "$r" "$(printf '%s' "$SOUT" | tail -2)"
+
+# ---- Windows drive paths (lib.sh) ----
+echo "== Windows drive paths: read as Git Bash writes them"
+lib() { ( . "$HOOKS/lib.sh"; "$@" ); }
+leq() { # leq NAME GOT WANT
+  if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $1"; printf '  got:  %s\n  want: %s\n' "$2" "$3"; fi
+}
+leq "win 1.1 gw_posix: backslashes"        "$(lib gw_posix 'D:\du-an\plans\a.md')" '/d/du-an/plans/a.md'
+leq "win 1.1 gw_posix: forward slashes"    "$(lib gw_posix 'D:/du-an/plans/a.md')" '/d/du-an/plans/a.md'
+leq "win 1.1 gw_posix: a bare drive"       "$(lib gw_posix 'C:')" '/c'
+leq "win 1.1 gw_posix: a POSIX path stays" "$(lib gw_posix '/home/x/a.md')" '/home/x/a.md'
+leq "win 1.1 gw_posix: a relative path stays" "$(lib gw_posix 'src/a.rs')" 'src/a.rs'
+leq "win 1.1 gw_posix: a name with a colon stays" "$(lib gw_posix 'a:b')" 'a:b'
+leq "win 1.1 gw_norm: drive path with .."  "$(lib gw_norm 'D:\proj\src\..\plans')" '/d/proj/plans'
+leq "win 1.1 gw_resolve: absolute drive path is not joined to the base" "$(lib gw_resolve 'D:\proj\plans\a.md' 'D:\proj')" '/d/proj/plans/a.md'
+leq "win 1.1 gw_resolve: relative to a drive base" "$(lib gw_resolve 'plans\a.md' 'D:\proj')" '/d/proj/plans/a.md'
+leq "win 1.1 gw_resolve: POSIX unchanged"  "$(lib gw_resolve 'plans/a.md' '/home/x')" '/home/x/plans/a.md'
+
+# 1.2 A backslash inside double quotes is kept, as in Bash
+toks() { ( . "$HOOKS/lib.sh"; HD_BODY=""; gw_tokenize "$1"; for t in "${TOKS[@]}"; do printf '[%s]' "$t"; done ); }
+leq 'win 1.2 "C:\a\plans" keeps its backslashes' "$(toks 'rm -rf "C:\a\plans"')" '[rm][-rf][C:\a\plans]'
+leq 'win 1.2 escapes Bash knows are still removed' "$(toks 'echo "a\"b\$c\\d\`e"')" '[echo][a"b$c\d`e]'
+leq 'win 1.2 a line continuation in quotes joins' "$(toks 'echo "a\
+b"')" '[echo][ab]'
+leq "win 1.2 single quotes keep everything" "$(toks "rm -rf 'D:\\x\\plans'")" '[rm][-rf][D:\x\plans]'
+
+# 1.3 CRLF from jq does not reach the hooks
+r=0; for f in check-evidence guard layers log permissions roles; do grep -q "jq -r \"\$1\" 2>/dev/null | tr -d '\\\\r'" "$HOOKS/$f.sh" || { r=1; echo "  $f.sh: jqr keeps \\r"; }; done
+lchk "win 1.3 jqr strips carriage returns in the six hooks" "$r" ""
+
+# 1.4 Session start warns when the hooks can't work
+WM="$WORK/warn"; mkdir -p "$WM/plans" "$WORK/elsewhere"; printf 'plan: x\n' > "$WM/plans/.groundwork-active"
+o="$(cd "$WM" && jq -nc --arg c "$WORK/elsewhere" '{hook_event_name:"SessionStart", source:"startup", cwd:$c}' | CLAUDE_PROJECT_DIR= bash "$SESSION" 2>&1)"
+case "$o" in *"groundwork WARNING: work is in progress in $WM"*"nothing is logged or checked"*) r=0 ;; *) r=1 ;; esac
+lchk "win 1.4 marker here but not found from the hook's cwd: a warning" "$r" "$(printf '%s' "$o" | tail -3)"
+o="$(cd "$WM" && jq -nc --arg c "$WM" '{hook_event_name:"SessionStart", source:"startup", cwd:$c}' | bash "$SESSION" 2>&1)"
+case "$o" in *"groundwork WARNING"*) r=1 ;; *) r=0 ;; esac
+lchk "win 1.4 marker found: no warning" "$r" "$(printf '%s' "$o" | grep WARNING)"
+case "$SOUT" in *"groundwork WARNING"*) r=1 ;; *) r=0 ;; esac
+lchk "win 1.4 no work in progress: no warning" "$r" ""
+
+# 2.x The hooks against real drive paths. Needs Windows (Git Bash): elsewhere D:\... names no real folder.
+if command -v cygpath >/dev/null 2>&1; then
+  echo "== Windows drive paths: the hooks (Windows only)"
+  wp() { cygpath -w "$1"; }
+  role_project w21; PU="$P"; PW="$(wp "$P")"; PMX="$(cygpath -m "$P")"
+  P="$PW"
+  rchk allow "win 2.1 tester: Write the verification file" "$(rfile groundwork:tester "$(wp "$PU/${PLAN_REL%.md}-verification.md")" Write)"
+  rchk block "win 2.1 tester: Edit code"                   "$(rfile groundwork:tester "$(wp "$PU/src/app.js")")" "never changes code"
+  rchk allow "win 2.1 tester: Write in the temp folder"    "$(rfile groundwork:tester "$(cygpath -w /tmp)\\gw-test\\body.json" Write)"
+  rchk block "win 2.2 dev: Edit the plan"                  "$(rfile groundwork:dev "$(wp "$PU/$PLAN_REL")")" "Only the coordinator"
+  check block "win 2.2 Write into the command log"         "$(write_in "$PW\\plans\\.groundwork-log\\x.json")"
+  check block "win 2.3 rm -rf plans: /d/..."               "$(bash_in "rm -rf $PU/plans")"
+  check block "win 2.3 rm -rf plans: D:/..."               "$(bash_in "rm -rf $PMX/plans")"
+  check block "win 2.3 rm -rf plans: 'D:\\...'"            "$(bash_in "rm -rf '$PW\\plans'")"
+  check block "win 2.3 rm -rf plans: \"D:\\...\""          "$(bash_in "rm -rf \"$PW\\plans\"")"
+  check block "win 2.3 rm -rf plans: relative"             "$(bash_in 'rm -rf plans')"
+  layer_project w24 dirty script
+  run_layers "$(post_tool Edit "$(wp "$P/src/controllers/health/routes/health_route.rs")" "$(wp "$P")")"
+  lchk "win 2.4 layer check runs on a drive path: exit 2 with the reason" "$([ "$LRC" -eq 2 ] && case "$LOUT" in *"may use only infrastructure/http/"*) true ;; *) false ;; esac; echo $?)" "exit $LRC: $LOUT"
+  new_project w25 marker; PU="$P"
+  post_ok 'curl -i localhost/x' 'HTTP/1.1 200 OK' "$(wp "$PU")" | bash "$LOGGER" >/dev/null
+  n="$(ls "$PU/plans/.groundwork-log" 2>/dev/null | grep -c '\.json$')"
+  lchk "win 2.5 a Bash command gets one log entry" "$([ "$n" = 1 ]; echo $?)" "$n entries"
+else
+  echo "== Windows drive paths: the hook cases (2.x) need Windows, skipped here"
+fi
 
 echo
 echo "passed: $PASS  failed: $FAIL"

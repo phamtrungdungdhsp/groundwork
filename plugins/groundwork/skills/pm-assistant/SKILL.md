@@ -46,6 +46,18 @@ Look in `plans/` for work on the same topic (by topic, not by date). A file with
 - **A change to work that already has an approved plan:** `course-correct`.
 - **Unclear** (several plans match, or one looks abandoned): ask.
 
+## The code map
+
+`.groundwork/code-map.md` lists the application layer of the project: every file, its functions with their line numbers, and what each file imports from the rest of the project (`uses:`). The application layer is the centre of the project, so from a use case an agent reaches the ports, repositories and routes around it without searching the whole tree. A hook rebuilds the map at the start of every session and each time an agent finishes; the session start says where it is.
+
+- **Use it to send agents to the right place.** Read the map yourself (it is not the project's code), name the module to start in when the map shows it, and tell the agent the map exists. Don't paste the map into the prompt.
+- **The map finds; it never answers.** A function name in the map is not a fact about what the code does. The rule in Step 2 holds: someone has read the code, and you have the `file:line`.
+- **No map yet,** and the work needs the code: set it up once, before the first agent goes out.
+  1. A project with `.groundwork/layers` needs nothing; the map is built from `<src>/application`.
+  2. Otherwise find the application layer (the folder that holds the use cases, by business module): read `CLAUDE.md`, `ARCHITECTURE.md` or `README.md`; when none of them says, list the folders and pick. Tell the user the folder in one line and wait for their yes.
+  3. Write `.groundwork/code-map.conf` with one line, `app=<folder, from the project root>`, and run the command the session start gave. A project with no application layer (a frontend, a docs or script repo) gets `app=none`, so nobody asks again.
+- Functions are listed for Rust, TypeScript and Go; a file in another language is listed without them. Test files are left out.
+
 ## Step 2 - The requirement first, then the code
 
 Work the way a PM does with a client: meet the client and collect everything they can tell you, then go back to the BA and the tech lead, then answer the client. Reading code before the requirement is clear pulls the talk toward what the code has instead of what the user needs.
@@ -104,7 +116,7 @@ Two lines per task at most. No tests and no solution here; a mechanism is named 
 
 ### 3b. One card per message
 
-Send Task 1 as a card and wait for its approval; then Task 2; and so on. Never two cards in one message, even when the user approved the last one with a single word.
+Send Task 1 as a card and wait for its approval; then Task 2; and so on. Never two cards in one message, even when the user approved the last one with a single word; only when the user asks for the rest at once do you send them together.
 
 ```markdown
 ### Task 2 of 5: <name>
@@ -137,12 +149,12 @@ What goes on a card:
   > - Runs: enqueued after the `payments` row commits with `status = failed`; the worker retries after 1, 5 and 30 minutes; after the third failure it sets `status = abandoned`. Jobs survive a restart (Redis).
   > - Rejected: `setTimeout` in the API process, pending retries are lost on restart.
 
-  "Use a queue for the retry", "an appropriate async mechanism" and "handle the failure" are not Solutions. A part you can't fill is asked of `tech-lead`, or written as `not checked: <what>`; never filled with a general phrase.
+  "Use a queue for the retry", "an appropriate async mechanism" and "handle the failure" are not Solutions. A part you can't fill is asked of `tech-lead`, or written as `not checked: <what>`; never filled with a general phrase. Say when it is our own code and not a feature of a library or the database. No code on a card.
 - Every mechanism choice from `writing-plans` ("Decisions and Rules") gets a block. So does every failure the `tech-lead` raised: a lost response between services, data loss, a duplicate call, a half-done action (see `writing-plans`, "Failures to raise").
 - **Tests are one line each,** and cover what `writing-test-plan` asks: the happy path, each distinct response of a contract, the cases that come from the Solution (duplicate delivery, dependency down, restart, lost response) and from boundaries. An existing test whose expected result changes is listed too: `2.C1 <test name>: was <old result> -> now <new result>`.
 - **Nothing else.** Placement, contract shapes, workflows and step-by-step test cases belong in the files, written after approval.
 
-After each card, stop and wait. The user approves, or changes the card: edit only that card and show only what changed. If a card shows that the list is wrong (a task to add, split or drop), go back to the user with that one point before the next card. An approved card is not sent again.
+After each card, stop and wait. The user approves, or changes the card: edit only that card and show only what changed. If a card shows that the list is wrong (a task to add, split or drop), go back to the user with that one point before the next card. An approved card is not sent again, with one exception: when a later card changes something on an approved one (its schema, its Solution, a test), say so on the later card and get that change approved too. No code is written before the last card is approved, because a later card can change an earlier one.
 
 ## Step 4 - Write the two files
 
@@ -173,6 +185,7 @@ Run this without stopping to ask permission.
 1. **Build.** Give `dev` the plan, the test plan and the tasks. One task after another by default; tasks that don't depend on each other and don't touch the same files can go to several `dev` agents at once.
 2. **Check each hand-back.** The tests ran and are green, every test-plan ID has a test, the layer check passes where there is one. Don't pass on a report you haven't checked.
 3. **Verify.** When every task is built, start a fresh `tester` with only the plan, the test plan and the verification file path. Never the diff, never what `dev` said.
+   If the `tester` reports that it could not write the verification file (a blocked write, a path it can't reach), don't write it for the tester silently and don't look for a way around the block. Have the tester return every case with its evidence in its report, ask the user, and only then copy it into the file yourself, with a first line saying who copied it and why (`Copied by the coordinator from the tester's report: <reason>`).
 4. **Fix.** Failures go back to `dev` with the case ID, the expected and the observed result. After the fix, a new fresh `tester` verifies again. At most three rounds for the same failure, then a hard stop (below).
 5. **Clean build.** When verification passes, have `dev` run the clean-checkout check from `test-driven-development`.
 6. **Role-play,** when the user asked for it or the feature has flows crossing several services and they agree: a `tester` runs `role-play-testing`.

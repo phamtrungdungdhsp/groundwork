@@ -20,7 +20,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 command -v jq >/dev/null 2>&1 || exit 0
 INPUT="$(cat)"
-jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null; }
+jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
 
 [ "$(jqr '.tool_name // empty')" = "Bash" ] || exit 0
 EVENT="$(jqr '.hook_event_name // "PostToolUse"')"

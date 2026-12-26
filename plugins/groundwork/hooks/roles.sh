@@ -28,7 +28,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ "${GROUNDWORK_ROLE_LIMITS:-1}" = "0" ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 INPUT="$(cat)"
-jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null; }
+jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
 
 block() { # block WHAT WHAT-TO-DO-INSTEAD
   printf 'groundwork blocked this tool call: %s\n\n%s Do not look for another way to do it.\n' "$1" "$2" >&2
@@ -60,6 +60,8 @@ fi
 
 TMPS=("/tmp" "/var/tmp")
 [ -n "$TMPDIR" ] && TMPS+=("$(gw_norm "$TMPDIR")")
+# On Windows /tmp is a mount: the file tools name the same folder by its drive path.
+command -v cygpath >/dev/null 2>&1 && TMPS+=("$(gw_norm "$(cygpath -m /tmp)")")
 in_tmp() { # in_tmp ABSOLUTE-PATH
   local t
   for t in "${TMPS[@]}"; do

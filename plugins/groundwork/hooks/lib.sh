@@ -4,9 +4,22 @@
 GW_MARKER_NAME=".groundwork-active"
 GW_LOG_NAME=".groundwork-log"
 
+# gw_posix PATH -> a Windows drive path (D:\a\b, D:/a/b) as Git Bash writes it (/d/a/b); others unchanged.
+gw_posix() {
+  local p="$1" drive
+  case "$p" in
+    [A-Za-z]:|[A-Za-z]:[\\/]*)
+      drive="$(printf '%s' "${p%%:*}" | tr '[:upper:]' '[:lower:]')"
+      p="/$drive${p#?:}"
+      p="${p//\\//}" ;;
+  esac
+  printf '%s' "$p"
+}
+
 # gw_norm PATH -> lexically normalized absolute path (resolves . and .., no symlinks).
 gw_norm() {
-  local p="$1" out="" part rest
+  local p out="" part rest
+  p="$(gw_posix "$1")"
   local -a parts
   parts=()
   rest="${p#/}"
@@ -28,7 +41,8 @@ gw_norm() {
 
 # gw_resolve PATH BASE -> absolute normalized path; ~ expands to $HOME.
 gw_resolve() {
-  local p="$1" base="$2"
+  local p base="$2"
+  p="$(gw_posix "$1")"
   case "$p" in
     "~") p="$HOME" ;;
     "~/"*) p="$HOME/${p#\~/}" ;;
@@ -90,7 +104,10 @@ gw_tokenize() {
     if [ -n "$q" ]; then
       if [ "$q" = "'" ]; then
         if [ "$c" = "'" ]; then q=""; else w="$w$c"; fi
-      elif [ "$c" = '\' ]; then i=$((i + 1)); w="$w${s:$i:1}"
+      elif [ "$c" = '\' ]; then
+        # as in Bash: only before $ ` " \ and a line break is the backslash an escape ("C:\a" keeps it)
+        i=$((i + 1)); d="${s:$i:1}"
+        case "$d" in '$'|'`'|'"'|'\') w="$w$d" ;; $'\n') ;; *) w="$w\\$d" ;; esac
       elif [ "$c" = '"' ]; then q=""
       else w="$w$c"; fi
       i=$((i + 1)); continue

@@ -34,7 +34,7 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 0
 fi
 
-jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null; }
+jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
 
 TOOL="$(jqr '.tool_name // empty')"
 CWD="$(jqr '.cwd // empty')"
