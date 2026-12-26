@@ -3,13 +3,13 @@
   "owner": {
     "name": "Dũng"
   },
-  "description": "Personal Claude Code development skill kit — discovery, planning, TDD, and clean architecture guidance, built to replace the superpowers plugin.",
+  "description": "Personal Claude Code development skill kit — a PM assistant that coordinates BA, tech lead, dev and tester agents, with planning, TDD, verification and clean architecture guidance, built to replace the superpowers plugin.",
   "plugins": [
     {
       "name": "groundwork",
       "source": "./plugins/groundwork",
-      "description": "Discovery -> writing-plans -> writing-test-plan -> test-driven-development workflow for programming, entry point feature-development; clean architecture rules and a scaffold for new Rust and NestJS backends",
-      "version": "0.12.0"
+      "description": "PM assistant (entry point pm-assistant) coordinating ba, tech-lead, dev and tester agents: task cards -> plan and test plan -> test-driven-development -> verify-change -> report; clean architecture rules and a scaffold for new Rust and NestJS backends",
+      "version": "0.15.0"
     }
   ]
 }

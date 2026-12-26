@@ -22,7 +22,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 command -v jq >/dev/null 2>&1 || exit 0
 INPUT="$(cat)"
-jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null; }
+jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
 
 PROTECTED="${GROUNDWORK_PROTECTED_BRANCHES:-main dev staging}"
 AUTO="${GROUNDWORK_AUTO_ALLOW:-1}"
@@ -46,6 +46,8 @@ CWD="$(gw_norm "$CWD")"
 
 TMPS=("/tmp" "/var/tmp")
 [ -n "$TMPDIR" ] && TMPS+=("$(gw_norm "$TMPDIR")")
+# On Windows /tmp is a mount: the file tools name the same folder by its drive path.
+command -v cygpath >/dev/null 2>&1 && TMPS+=("$(gw_norm "$(cygpath -m /tmp)")")
 in_tmp() {
   local p t
   p="$(gw_resolve "$1" "$ACWD")"

@@ -1,10 +1,15 @@
 {
   "name": "groundwork",
   "displayName": "Groundwork",
-  "version": "0.12.0",
-  "description": "Discovery, planning, test-plan, and TDD workflow for programming — a personal replacement for the superpowers plugin.",
+  "version": "0.15.0",
+  "description": "The user is the PM and Claude is their assistant: it coordinates BA, tech lead, dev and tester agents through short task cards, a plan and test plan, TDD and evidence-backed verification - a personal replacement for the superpowers plugin.",
   "author": {
     "name": "Dũng"
   },
-  "keywords": ["tdd", "planning", "clean-architecture", "workflow"]
+  "keywords": [
+    "tdd",
+    "planning",
+    "clean-architecture",
+    "workflow"
+  ]
 }

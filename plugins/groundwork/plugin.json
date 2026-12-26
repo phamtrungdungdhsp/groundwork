@@ -1,22 +1,30 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "groundwork",
-  "version": "0.12.0",
-  "description": "Discovery, planning, test-plan, and TDD workflow for programming — a personal replacement for the superpowers plugin.",
+  "version": "0.15.0",
+  "description": "The user is the PM and Claude is their assistant: it coordinates BA, tech lead, dev and tester agents through short task cards, a plan and test plan, TDD and evidence-backed verification - a personal replacement for the superpowers plugin.",
   "author": {
     "name": "Dũng"
   },
   "repository": "https://github.com/phamtrungdungdhsp/groundwork",
   "license": "MIT",
-  "keywords": ["tdd", "planning", "clean-architecture", "workflow"],
+  "keywords": [
+    "tdd",
+    "planning",
+    "clean-architecture",
+    "workflow"
+  ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Groundwork",
-        "shortDescription": "Discovery, planning, test-plan and TDD workflow",
+        "shortDescription": "Planning, test-plan, TDD and verification workflow",
         "developerName": "Dũng",
         "category": "Coding",
-        "capabilities": ["Read", "Write"]
+        "capabilities": [
+          "Read",
+          "Write"
+        ]
       }
     }
   }

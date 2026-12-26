@@ -1,0 +1,26 @@
+name: groundwork tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  hooks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hook tests
+        run: bash plugins/groundwork/hooks/tests/run.sh
+      - name: Skill text tests
+        run: bash plugins/groundwork/tests/docs.sh
+      - name: Layer check tests
+        run: bash plugins/groundwork/tests/check-layers.sh

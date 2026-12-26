@@ -35,7 +35,7 @@ layout, and what the layer check finds. Then:
 1. Suggest each mismatch to the user in plain words, one by one or grouped when they are alike, with
    what the change would be ("move `src/controllers/routes/` to `controllers/<group>/routes/`").
 2. For each one the user agrees to, the change is ordinary work: it goes through the groundwork chain
-   (`feature-development`), not into this skill. Creating a missing `.groundwork/layers` is the
+   (`pm-assistant`), not into this skill. Creating a missing `.groundwork/layers` is the
    exception: write it now, with the values the audit printed, since nothing can be checked without it.
 3. For each one the user doesn't want to change, respect that: add a line
    `exception=<path inside src>` to `.groundwork/layers` with a comment saying why and the date
@@ -55,7 +55,7 @@ Ask in one short message, with a default for each:
   a project, go to Step 0.
 
 Don't ask for business modules, entities, ports or routes: the base has none, and they are added
-later through `feature-development` or `pair-development`, placed by `backend-clean-architecture`.
+later through `pm-assistant`, placed by `backend-clean-architecture`.
 
 ## Step 2 — Run the script
 

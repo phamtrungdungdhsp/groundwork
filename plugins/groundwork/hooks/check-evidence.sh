@@ -24,7 +24,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 command -v jq >/dev/null 2>&1 || exit 0
 INPUT="$(cat)"
-jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null; }
+jqr() { printf '%s' "$INPUT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
 
 [ "$(jqr '.stop_hook_active // false')" = "true" ] && exit 0
 
