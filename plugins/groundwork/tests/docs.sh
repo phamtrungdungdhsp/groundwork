@@ -3,6 +3,7 @@
 #   1_x, 2_x, 7_1   test plan plans/2026-12-21-0857-backend-architecture-and-scaffold-test-plan.md (Tasks 1, 2, 7)
 #   n1_x, n5_1, n6_6  test plan plans/2026-12-21-1024-controllers-by-domain-and-sibling-cycles-test-plan.md
 #   p_3   port wiring rule (one port, several implementations, wired only by the wiring code)
+#   m2_x to m5_x  test plan plans/2026-12-26-1023-pm-assistant-and-agents-test-plan.md (Tasks 2 to 5)
 # Run: bash plugins/groundwork/tests/docs.sh [test-id ...]   e.g. docs.sh 1_1 2_2
 set -u
 
@@ -57,15 +58,14 @@ t_1_3() {
 }
 
 # 2.1 Plan có field Placement cho task backend
+# 5.C1 (plan 2026-12-26-1023): pair-planning was removed, so its two checks are gone.
 t_2_1() {
-  local wp="$PLUGIN/skills/writing-plans/SKILL.md" pp="$PLUGIN/skills/pair-planning/SKILL.md"
+  local wp="$PLUGIN/skills/writing-plans/SKILL.md"
   need "writing-plans template has **Placement:**" has "$wp" '^\*\*Placement:\*\*'
   need "writing-plans explains Placement" has "$wp" "^### Writing a task's Placement"
   need "writing-plans: module, layer, port, route" has "$wp" 'module.*layer.*port.*route|module.*tầng'
   need "writing-plans: no function names" has "$wp" 'not function names|no function names'
   need "writing-plans points to backend-clean-architecture" has "$wp" 'backend-clean-architecture'
-  need "pair-planning asks for Placement" has "$pp" 'Placement'
-  need "pair-planning points to backend-clean-architecture" has "$pp" 'backend-clean-architecture'
 }
 
 # 2.2 TDD load quy tắc và chạy layer check
@@ -78,9 +78,10 @@ t_2_2() {
   need "clean-build check lists the layer check" has "$f" 'clean checkout.*layer check|layer check.*clean checkout'
 }
 
-# 2.3 README và feature-development nhắc tới skill mới
+# 2.3 README và pm-assistant nhắc tới skill mới
+# 5.C2 (plan 2026-12-26-1023): feature-development was replaced by pm-assistant.
 t_2_3() {
-  local r="$ROOT/README.md" fd="$PLUGIN/skills/feature-development/SKILL.md"
+  local r="$ROOT/README.md" fd="$PLUGIN/skills/pm-assistant/SKILL.md"
   for f in "$r" "$fd"; do
     need "$(basename "$(dirname "$f")")/$(basename "$f") mentions backend-clean-architecture" has "$f" 'backend-clean-architecture'
     need "$(basename "$(dirname "$f")")/$(basename "$f") mentions backend-scaffold" has "$f" 'backend-scaffold'
@@ -88,10 +89,11 @@ t_2_3() {
 }
 
 # 7.1 Version đồng bộ ở mọi nơi
+# 5.C3 (plan 2026-12-26-1023): the version is 0.13.0.
 t_7_1() {
-  need "plugin.json 0.12.0" has "$PLUGIN/plugin.json" '"version": "0\.12\.0"'
-  need ".claude-plugin/plugin.json 0.12.0" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.12\.0"'
-  need "marketplace.json 0.12.0" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.12\.0"'
+  need "plugin.json 0.13.0" has "$PLUGIN/plugin.json" '"version": "0\.13\.0"'
+  need ".claude-plugin/plugin.json 0.13.0" has "$PLUGIN/.claude-plugin/plugin.json" '"version": "0\.13\.0"'
+  need "marketplace.json 0.13.0" has "$ROOT/.claude-plugin/marketplace.json" '"version": "0\.13\.0"'
   need "README: backend-clean-architecture" has "$ROOT/README.md" 'backend-clean-architecture'
   need "README: backend-scaffold" has "$ROOT/README.md" 'backend-scaffold'
   need "README: layer check hook" has "$ROOT/README.md" 'layers\.sh'
@@ -202,7 +204,159 @@ t_p_3() {
   need "templates: one port, many implementations (nest)" has "$tn" 'One port, many implementations'
 }
 
-ALL=(1_1 1_2 1_3 2_1 2_2 2_3 7_1 n1_1 n1_2 n1_3 n5_1 n6_6 p_3)
+# ---- plan 2026-12-26-1023: PM assistant and agents ----
+AGENTS="$PLUGIN/agents"
+PM="$PLUGIN/skills/pm-assistant/SKILL.md"
+fm() { awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {exit} f' "$1"; }   # frontmatter of FILE
+fm_has()   { fm "$1" | grep -qiE -- "$2"; }
+fm_lacks() { ! fm "$1" | grep -qiE -- "$2"; }
+
+# 2.1 Bốn agent, đúng tên, ba và tech-lead không có tool sửa file
+t_m2_1() {
+  local a
+  for a in ba tech-lead dev tester; do
+    need "agents/$a.md exists" test -f "$AGENTS/$a.md"
+    need "agents/$a.md is named $a" fm_has "$AGENTS/$a.md" "^name: $a\$"
+    need "agents/$a.md has a description" fm_has "$AGENTS/$a.md" '^description: .{40,}'
+    need "agents/$a.md: not the coordinator, never talks to the user" has "$AGENTS/$a.md" 'not the coordinator.*never (to )?the user'
+  done
+  for a in ba tech-lead; do
+    need "agents/$a.md lists its tools" fm_has "$AGENTS/$a.md" '^tools: .*Read'
+    need "agents/$a.md has no Edit or Write tool" fm_lacks "$AGENTS/$a.md" '^tools:.*(Edit|Write)'
+    need "agents/$a.md returns file:line" has "$AGENTS/$a.md" 'file:line'
+    need "agents/$a.md has a Not checked part" has "$AGENTS/$a.md" '\*\*Not checked:\*\*'
+  done
+  need "tech-lead raises the lost response" has "$AGENTS/tech-lead.md" '\*\*Lost response:\*\*'
+  need "tech-lead raises data loss" has "$AGENTS/tech-lead.md" '\*\*Data loss:\*\*'
+}
+
+# 2.2 dev và tester nạp sẵn đúng skill
+t_m2_2() {
+  need "dev has a turn limit" fm_has "$AGENTS/dev.md" '^maxTurns: 150$'
+  need "dev preloads test-driven-development" fm_has "$AGENTS/dev.md" '^ *- test-driven-development$'
+  need "tester preloads verify-change" fm_has "$AGENTS/tester.md" '^ *- verify-change$'
+  need "dev never edits the plan or test plan" has "$AGENTS/dev.md" 'Never edit the plan or the test plan'
+  need "tester: no evidence, no pass" has "$AGENTS/tester.md" 'No evidence, no pass'
+  need "tester ignores the diff" has "$AGENTS/tester.md" 'diff'
+}
+
+# 3.1 Thẻ task đủ 5 phần, mỗi test case một dòng
+t_m3_1() {
+  local k
+  for k in 'Scenario' 'Database' 'Solution' 'Decisions / Rules' 'Tests'; do
+    need "card has **$k:**" has "$PM" "^\*\*$k:\*\*"
+  done
+  need "tests are one line each" has "$PM" 'Tests are one line each'
+  need "all cards in one message" has "$PM" 'all cards in one message'
+  need "frontmatter name" has "$PM" '^name: pm-assistant$'
+  need "files are written in English" has "$PM" 'Everything written to a file is in English'
+}
+
+# 3.2 Một lần duyệt, sau đó mới viết hai file
+t_m3_2() {
+  need "cards are approved once" has "$PM" '^## Step 3 - Task cards, approved once'
+  need "stop and wait after the cards" has "$PM" 'Then stop and wait'
+  need "files are written after the approval" has "$PM" 'After the approval, write the full plan'
+  need "no second approval" has "$PM" "don't need a second approval"
+  need "files only spell out the cards" has "$PM" 'The files only spell out the cards'
+  need "a new decision goes back to the user" has "$PM" 'go back to the user'
+}
+
+# 3.3 Rule 50/50 và ghi lại mọi quyết định
+t_m3_3() {
+  need "asks only on a real 50/50" has "$PM" 'real 50/50'
+  need "hard stops section" has "$PM" '^### Hard stops'
+  need "dev still red: sent back once, then stop" has "$PM" 'You may send it back once.*If it comes back red again, stop'
+  need "verification: three fix rounds, then stop" has "$PM" 'survives three fix rounds'
+  need "same failure twice for the same reason" has "$PM" 'fails twice for the same reason'
+  need "the stop report says what was tried and ruled out" has "$PM" 'what was tried, what was ruled out'
+  need "a hook block is a signal to stop" has "$PM" 'a block is a signal to stop, never something to get around'
+  need "marker stays after a hard stop" has "$PM" 'Leave `plans/\.groundwork-active` in place'
+  need "writes every decision down" has "$PM" 'Write every decision down'
+  need "only the coordinator edits the test plan" has "$PM" 'Only you edit the test plan'
+  need "routing table: ba, tech-lead, dev, tester" has "$PM" '`ba` and `tech-lead`'
+  need "tester gets only the three paths" has "$PM" 'only the plan, the test plan and the verification file path'
+}
+
+# 3.4 Mẫu report đủ 5 mục
+t_m3_4() {
+  local k
+  for k in 'Result' 'Decisions I made' 'Bugs found and fixed' 'Changed in the test plan' 'Please look at'; do
+    need "report has ## $k" has "$PM" "^## $k\$"
+  done
+  need "report file name" has "$PM" 'slug>-report\.md'
+}
+
+# 3.6 Đọc code trước khi lên thẻ
+t_m3_6() {
+  need "nothing about existing code from memory" has "$PM" 'Nothing about existing code is said from memory'
+  need "file:line required" has "$PM" 'file:line'
+  need "not checked label" has "$PM" '"not checked"'
+  need "card has **Code today:**" has "$PM" '^\*\*Code today:\*\*'
+}
+
+# 4.1 TDD có mục lost response / data loss
+t_m4_1() {
+  local f="$PLUGIN/skills/test-driven-development/SKILL.md"
+  need "section" has "$f" '^\*\*Lost response and data loss\.\*\*'
+  need "the example: B does the work, the response never reaches A" has "$f" 'response never reaches A'
+  need "idempotency key" has "$f" 'idempotency key'
+  need "record pending before the call" has "$f" 'record "pending"'
+  need "reconcile" has "$f" 'reconcile job'
+  need "report when the plan is silent" has "$f" "don't ship the gap silently"
+  need "reports to the coordinator" has "$f" 'The coordinator: the agent that gave you the work'
+}
+
+# 4.2 writing-plans yêu cầu nêu data loss
+t_m4_2() {
+  local f="$PLUGIN/skills/writing-plans/SKILL.md"
+  need "section" has "$f" '^### Failures to raise'
+  need "lost response" has "$f" '^- \*\*Lost response\.\*\*'
+  need "data loss" has "$f" '^- \*\*Data loss\.\*\*'
+  need "every call that changes another service" has "$f" 'Every call that changes something in another service'
+  need "say so when there is no handling" has "$f" 'never leave it silent'
+}
+
+# 4.3 writing-test-plan yêu cầu case mất response
+t_m4_3() {
+  local f="$PLUGIN/skills/writing-test-plan/SKILL.md"
+  need "lost response case" has "$f" '^- \*\*Lost response:\*\*.*response never arrives'
+  need "both sides agree, done once" has "$f" 'both sides agree'
+  need "data loss case" has "$f" '^- \*\*Data loss:\*\*'
+}
+
+# 4.4 Không còn nhắc skill đã xóa
+t_m4_4() {
+  local hits
+  hits="$(grep -rnE 'feature-development|pair-development|pair-planning|`discovery`' "$PLUGIN/skills" "$PLUGIN/agents" "$PLUGIN/hooks/hooks.json" "$PLUGIN/hooks/session-start.sh" "$ROOT/.claude-plugin/marketplace.json" "$PLUGIN/plugin.json" "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null)"
+  need "no file names a removed skill: $(printf '%s' "$hits" | head -3 | tr '\n' ' ')" test -z "$hits"
+  need "verify-change reports to the coordinator" has "$PLUGIN/skills/verify-change/SKILL.md" 'report to the coordinator'
+  need "course-correct uses cards approved once" has "$PLUGIN/skills/course-correct/SKILL.md" '^## Step 4 - Correction cards, approved once'
+}
+
+# 5.1 Bốn skill cũ không còn
+t_m5_1() {
+  local s
+  for s in feature-development pair-development pair-planning discovery; do
+    need "skills/$s is gone" test ! -e "$PLUGIN/skills/$s"
+  done
+}
+
+# 5.3 README mô tả luồng mới và giới hạn trên Codex
+t_m5_3() {
+  local r="$ROOT/README.md"
+  need "README: pm-assistant" has "$r" 'pm-assistant'
+  need "README: the four agents" has "$r" '`ba`.*`tech-lead`.*`dev`.*`tester`'
+  need "README: session-start.sh" has "$r" 'session-start\.sh'
+  need "README: GROUNDWORK_PM=0" has "$r" 'GROUNDWORK_PM=0'
+  need "README: role limits hook" has "$r" '^\*\*Role limits\.\*\*.*roles\.sh'
+  need "README: GROUNDWORK_ROLE_LIMITS=0" has "$r" 'GROUNDWORK_ROLE_LIMITS=0'
+  need "README: what stays an instruction" has "$r" 'What stays an instruction'
+  need "README: Codex does not coordinate" has "$r" 'Codex.*(no agents|does not coordinate|doesn.t coordinate|without the agents)'
+  need "README names no removed skill" lacks "$r" 'feature-development/|pair-development|pair-planning'
+}
+
+ALL=(1_1 1_2 1_3 2_1 2_2 2_3 7_1 n1_1 n1_2 n1_3 n5_1 n6_6 p_3 m2_1 m2_2 m3_1 m3_2 m3_3 m3_4 m3_6 m4_1 m4_2 m4_3 m4_4 m5_1 m5_3)
 for id in "${@:-${ALL[@]}}"; do
   WHY=""
   "t_$id"

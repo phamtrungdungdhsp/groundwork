@@ -2,7 +2,7 @@
 # Tests for the groundwork hooks. Run: bash plugins/groundwork/hooks/tests/run.sh
 # Feeds PreToolUse JSON to guard.sh (the command log guard) against throwaway project folders and checks
 # allow (exit 0) or block (exit 2), then tests the command logger (log.sh) and the evidence check
-# (check-evidence.sh).
+# (check-evidence.sh), the layer check hook (layers.sh) and the session start hook (session-start.sh).
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GUARD="$HOOKS/guard.sh"
@@ -434,6 +434,207 @@ r="$(jq -r '[.hooks.PostToolUse[] | select(.matcher == "Edit|Write|MultiEdit") |
 lchk "6.6 hooks.json registers layers.sh for Edit|Write|MultiEdit" "$([ "${r:-0}" -ge 1 ]; echo $?)" "found $r"
 r="$(jq -r '.description' "$HOOKS/hooks.json" | grep -ci 'layer check')"
 lchk "6.6 hooks.json description mentions the layer check" "$([ "${r:-0}" -ge 1 ]; echo $?)" ""
+
+# ---- session start (plan 2026-12-26-1023, Task 1) ----
+echo "== session start: the coordinator role is added to every session"
+SESSION="$HOOKS/session-start.sh"
+ss_in() { jq -nc --arg s "$1" '{hook_event_name:"SessionStart", source:$s, cwd:"/tmp"}'; }
+
+# 1.1 Mở session mới: vai và đủ các rule
+SOUT="$(ss_in startup | bash "$SESSION" 2>&1)"; SRC=$?
+r=0
+for want in 'the user is the PM and you are their assistant' 'Business or domain question -> agent `ba`' \
+            'Solution or technical design -> agents `ba` and `tech-lead`' 'Plan and test plan -> you write them' \
+            'Code -> agent `dev`' 'Testing and verification -> agent `tester`' 'answer or do it yourself' \
+            'Never state something about existing code that nobody read' 'groundwork:pm-assistant'; do
+  case "$SOUT" in *"$want"*) ;; *) r=1; echo "  missing: $want" ;; esac
+done
+lchk "1.1 startup: exit 0 with the role and every rule" "$([ "$SRC" -eq 0 ] && [ "$r" -eq 0 ]; echo $?)" "exit $SRC"
+lchk "1.1 output stays under the 10,000 character cap" "$([ "${#SOUT}" -lt 10000 ]; echo $?)" "${#SOUT} characters"
+
+# 1.2 compact, resume, clear: vai được nạp lại
+for src in resume clear compact; do
+  o="$(ss_in "$src" | bash "$SESSION" 2>&1)"
+  lchk "1.2 $src: same text as startup" "$([ "$o" = "$SOUT" ]; echo $?)" ""
+done
+r="$(jq -r '[.hooks.SessionStart[] | select((.matcher // "") == "") | .hooks[].command | select(test("session-start\\.sh"))] | length' "$HOOKS/hooks.json" 2>/dev/null)"
+lchk "1.2 hooks.json registers session-start.sh with no matcher (every source)" "$([ "${r:-0}" -ge 1 ]; echo $?)" "found $r"
+
+# 1.3 GROUNDWORK_PM=0: không in gì
+o="$(ss_in startup | GROUNDWORK_PM=0 bash "$SESSION" 2>&1)"; c=$?
+lchk "1.3 GROUNDWORK_PM=0: exit 0, silent" "$([ "$c" -eq 0 ] && [ -z "$o" ]; echo $?)" "exit $c: $o"
+
+# 1.4 Thiếu jq, hoặc không có input: vẫn chạy
+NOJQ="$WORK/nojq"; mkdir -p "$NOJQ"
+for t in bash cat; do ln -s "$(command -v $t)" "$NOJQ/$t"; done
+o="$(ss_in startup | PATH="$NOJQ" bash "$SESSION" 2>&1)"; c=$?
+lchk "1.4 no jq on PATH: exit 0, same text" "$([ "$c" -eq 0 ] && [ "$o" = "$SOUT" ]; echo $?)" "exit $c"
+o="$(bash "$SESSION" </dev/null 2>&1)"; c=$?
+lchk "1.4 empty input: exit 0, same text" "$([ "$c" -eq 0 ] && [ "$o" = "$SOUT" ]; echo $?)" "exit $c"
+
+
+# ---- role limits (plan 2026-12-26-1023, Task 6) ----
+echo "== role limits (roles.sh)"
+ROLES="$HOOKS/roles.sh"
+# rin AGENT_TYPE TOOL JSON-OF-TOOL_INPUT: PreToolUse input from that agent ("" = the main session)
+rin() {
+  if [ -n "$1" ]; then
+    jq -nc --arg a "$1" --arg t "$2" --argjson i "$3" --arg c "$P" '{hook_event_name:"PreToolUse", agent_id:"agent-1", agent_type:$a, tool_name:$t, tool_input:$i, cwd:$c}'
+  else
+    jq -nc --arg t "$2" --argjson i "$3" --arg c "$P" '{hook_event_name:"PreToolUse", tool_name:$t, tool_input:$i, cwd:$c}'
+  fi
+}
+rbash() { rin "$1" Bash "$(jq -nc --arg c "$2" '{command:$c}')"; }
+rfile() { rin "$1" "${3:-Edit}" "$(jq -nc --arg f "$2" '{file_path:$f, old_string:"a", new_string:"b", content:"x"}')"; }
+ragent() { rin "$1" Agent "$(jq -nc --arg s "$2" --arg p "${3:-Verify the plan.}" '{subagent_type:$s, prompt:$p, description:"x"}')"; }
+rchk() { # rchk EXPECT(allow|block) NAME JSON [SUBSTRING-OF-MESSAGE]
+  local out code want=0
+  out="$(printf '%s' "$3" | bash "$ROLES" 2>&1 >/dev/null)"; code=$?
+  [ "$1" = block ] && want=2
+  if [ $code -ne $want ]; then FAIL=$((FAIL + 1)); echo "FAIL: $2 (expected $1, got exit $code)"; [ -n "$out" ] && printf '  %s\n' "$out" | head -3; return; fi
+  if [ -n "${4:-}" ]; then case "$out" in *"$4"*) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: $2 (message lacks: $4)"; return ;; esac; fi
+  PASS=$((PASS + 1))
+}
+# a project that is a git repo, with tracked code, an active marker and a log
+# It lives outside /tmp, because the hook lets the tester write in temp folders.
+RWORK="$(mktemp -d "$HOOKS/tests/.work.XXXXXX")"
+trap 'rm -rf "$WORK" "$RWORK"' EXIT
+role_project() {
+  local keep="$WORK"
+  WORK="$RWORK"; new_project "$1" marker log; WORK="$keep"
+  ( cd "$P" && git init -q && git add src "$PLAN_REL" "$TP_REL" && git -c user.name=t -c user.email=t@t commit -qm init ) >/dev/null 2>&1
+}
+
+# 6.1 ba và tech-lead chỉ chạy lệnh đọc
+role_project r61
+for a in groundwork:ba groundwork:tech-lead ba; do
+  rchk allow "6.1 $a: grep | sort | head"      "$(rbash "$a" 'grep -rn "retry" src | sort | head -20')"
+  rchk allow "6.1 $a: git log and blame"       "$(rbash "$a" 'git log --oneline -5 && git blame src/app.js')"
+  rchk allow "6.1 $a: sed -n, find, wc"        "$(rbash "$a" 'sed -n 1,20p src/app.js; find src -name "*.js" | xargs wc -l')"
+  rchk allow "6.1 $a: redirect to /dev/null"   "$(rbash "$a" 'ls missing 2>/dev/null; cat src/app.js > /dev/null')"
+  rchk block "6.1 $a: redirect into a file"    "$(rbash "$a" 'echo x > src/a.js')" "read-only"
+  rchk block "6.1 $a: sed -i"                  "$(rbash "$a" "sed -i 's/a/b/' src/app.js")" "sed -i"
+  rchk block "6.1 $a: rm"                      "$(rbash "$a" 'rm src/app.js')" "rm"
+  rchk block "6.1 $a: git commit"              "$(rbash "$a" 'git commit -am x')" "git commit"
+  rchk block "6.1 $a: git checkout"            "$(rbash "$a" 'git checkout -- src/app.js')"
+  rchk block "6.1 $a: npm install"             "$(rbash "$a" 'npm install')" "npm"
+  rchk block "6.1 $a: python -c"               "$(rbash "$a" "python3 -c \"open('src/a.py','w').write('x')\"")"
+  rchk block "6.1 $a: write inside \$( )"      "$(rbash "$a" 'echo $(touch src/x.js)')" "touch"
+  rchk block "6.1 $a: bash -c"                 "$(rbash "$a" "bash -c 'echo x > src/a.js'")"
+  rchk block "6.1 $a: find -delete"            "$(rbash "$a" 'find src -name "*.js" -delete')"
+  rchk block "6.1 $a: xargs rm"                "$(rbash "$a" 'ls src | xargs rm')"
+  rchk block "6.1 $a: Edit"                    "$(rfile "$a" "$P/src/app.js")" "does not write files"
+  rchk block "6.1 $a: Write"                   "$(rfile "$a" "$P/notes.md" Write)"
+  rchk allow "6.1 $a: npm ls / view / why"     "$(rbash "$a" 'npm ls --depth=0; npm view express version && npm why lodash')"
+  rchk allow "6.1 $a: docker ps / logs / inspect" "$(rbash "$a" 'docker ps -a && docker logs --tail 50 api; docker inspect api | jq .[0].State; docker compose ps')"
+  rchk allow "6.1 $a: psql -c select"          "$(rbash "$a" 'psql "$DATABASE_URL" -c "select id, updated_at, deleted_at from orders where status = '"'"'new'"'"' limit 5"')"
+  rchk allow "6.1 $a: psql \\d"                "$(rbash "$a" 'psql -h localhost -U app shop -c "\d orders"')"
+  rchk allow "6.1 $a: curl GET"                "$(rbash "$a" 'curl -sS -i -H "accept: application/json" http://localhost:3000/orders/1 | head -20')"
+  rchk allow "6.1 $a: curl -X GET, -o /dev/null" "$(rbash "$a" 'curl -s -X GET -o /dev/null -w "%{http_code}" localhost:3000/health; curl -sI localhost:3000')"
+  rchk block "6.1 $a: npm run"                 "$(rbash "$a" 'npm run build')" "npm run"
+  rchk block "6.1 $a: npm config set"          "$(rbash "$a" 'npm config set registry http://x')"
+  rchk block "6.1 $a: docker run"              "$(rbash "$a" 'docker run --rm alpine true')" "docker run"
+  rchk block "6.1 $a: docker exec"             "$(rbash "$a" 'docker exec api rm -rf /data')"
+  rchk block "6.1 $a: docker compose up"       "$(rbash "$a" 'docker compose up -d')"
+  rchk block "6.1 $a: docker volume rm"        "$(rbash "$a" 'docker volume rm data')"
+  rchk block "6.1 $a: psql update"             "$(rbash "$a" 'psql shop -c "update orders set status = '"'"'paid'"'"'"')" "plain query"
+  rchk block "6.1 $a: psql DELETE, upper case" "$(rbash "$a" 'psql shop --command="DELETE FROM orders"')"
+  rchk block "6.1 $a: psql -f"                 "$(rbash "$a" 'psql shop -f migrate.sql')"
+  rchk block "6.1 $a: psql with no -c"         "$(rbash "$a" 'psql shop < dump.sql')"
+  rchk block "6.1 $a: psql \\copy"             "$(rbash "$a" 'psql shop -c "\copy orders to out.csv"')"
+  rchk block "6.1 $a: curl -X POST"            "$(rbash "$a" 'curl -X POST localhost:3000/orders')" "method POST"
+  rchk block "6.1 $a: curl -XDELETE"           "$(rbash "$a" 'curl -sXDELETE localhost:3000/orders/1')"
+  rchk block "6.1 $a: curl -d"                 "$(rbash "$a" "curl -s localhost:3000/orders -d '{\"a\":1}'")"
+  rchk block "6.1 $a: curl --data-raw"         "$(rbash "$a" 'curl localhost:3000/orders --data-raw x')"
+  rchk block "6.1 $a: curl -o into the project" "$(rbash "$a" 'curl -s -o src/app.js http://x/y')"
+  rchk block "6.1 $a: curl -sSLo file"         "$(rbash "$a" 'curl -sSLo out.bin http://x/y')"
+  rchk block "6.1 $a: curl -O"                 "$(rbash "$a" 'curl -O http://x/y.tgz')"
+  rchk block "6.1 $a: curl -T"                 "$(rbash "$a" 'curl -T src/app.js http://x/y')"
+done
+rchk allow "6.1 main session: rm is not its business" "$(rbash "" 'rm src/app.js')"
+rchk allow "6.1 dev: npm install"                     "$(rbash groundwork:dev 'npm install && echo x > src/a.js')"
+
+# 6.2 Agent không sửa plan và test plan của việc đang chạy
+role_project r62
+for a in groundwork:dev groundwork:tester general-purpose; do
+  rchk block "6.2 $a: Edit the plan"            "$(rfile "$a" "$P/$PLAN_REL")" "Only the coordinator"
+  rchk block "6.2 $a: Write the test plan"      "$(rfile "$a" "$P/$TP_REL" Write)" "Only the coordinator"
+  rchk block "6.2 $a: sed -i the test plan"     "$(rbash "$a" "sed -i 's/409/200/' $TP_REL")" "Only the coordinator"
+  rchk block "6.2 $a: redirect into the plan"   "$(rbash "$a" "echo x >> $PLAN_REL")"
+  rchk block "6.2 $a: rm the test plan"         "$(rbash "$a" "rm $TP_REL")"
+  rchk block "6.2 $a: rm -rf plans"             "$(rbash "$a" 'rm -rf plans')"
+  rchk block "6.2 $a: python names the plan"    "$(rbash "$a" "python3 -c \"open('$PLAN_REL','w').write('x')\"")"
+  rchk allow "6.2 $a: cat the plan"             "$(rbash "$a" "cat $PLAN_REL $TP_REL | head -40")"
+done
+rchk allow "6.2 main session: Edit the test plan"   "$(rfile "" "$P/$TP_REL")"
+rchk allow "6.2 main session: sed -i the test plan" "$(rbash "" "sed -i 's/a/b/' $TP_REL")"
+rchk allow "6.2 dev: Edit code"                     "$(rfile groundwork:dev "$P/src/app.js")"
+rchk allow "6.2 dev: Write another file in plans/"  "$(rfile groundwork:dev "$P/plans/notes.md" Write)"
+WORK_KEEP="$WORK"; WORK="$RWORK"; new_project r62b; WORK="$WORK_KEEP"
+rchk allow "6.2 no active work: dev edits a plan file" "$(rfile groundwork:dev "$P/$PLAN_REL")"
+
+# 6.3 Tester không sửa code
+role_project r63
+VER_REL="${PLAN_REL%.md}-verification.md"
+rchk allow "6.3 tester: Write the verification file" "$(rfile groundwork:tester "$P/$VER_REL" Write)"
+rchk allow "6.3 tester: Write a role-play report"    "$(rfile groundwork:tester "$P/role-play-reports/2026-08-26-1500-x.md" Write)"
+rchk allow "6.3 tester: Write in a temp folder"      "$(rfile groundwork:tester "/tmp/gw-test/body.json" Write)"
+rchk block "6.3 tester: Edit code"                   "$(rfile groundwork:tester "$P/src/app.js")" "never changes code"
+rchk block "6.3 tester: Write a new source file"     "$(rfile groundwork:tester "$P/src/new.js" Write)"
+rchk block "6.3 tester: sed -i a tracked file"       "$(rbash groundwork:tester "sed -i 's/1/2/' src/app.js")" "tracked by git"
+rchk block "6.3 tester: redirect into a tracked file" "$(rbash groundwork:tester 'echo x > src/app.js')"
+rchk block "6.3 tester: rm -rf src"                  "$(rbash groundwork:tester 'rm -rf src')"
+rchk block "6.3 tester: git checkout a path"         "$(rbash groundwork:tester 'git checkout -- src/app.js')"
+rchk block "6.3 tester: git reset --hard"            "$(rbash groundwork:tester 'git reset --hard HEAD')" "working tree"
+rchk block "6.3 tester: git stash"                   "$(rbash groundwork:tester 'git stash')"
+rchk allow "6.3 tester: curl and a new untracked file" "$(rbash groundwork:tester 'curl -i localhost:3000/x > out.txt; cp .env.example .env; mkdir -p tmp')"
+rchk allow "6.3 tester: start the system"            "$(rbash groundwork:tester 'docker compose up -d && npm run seed')"
+rchk allow "6.3 tester: write the verification file from Bash" "$(rbash groundwork:tester "cat > $VER_REL <<'EOF'
+# Verification
+EOF")"
+rchk allow "6.3 dev: sed -i a tracked file"          "$(rbash groundwork:dev "sed -i 's/1/2/' src/app.js")"
+
+# 6.4 Giới hạn số lần chạy tester cho một plan
+role_project r64
+RUNS="$P/plans/.groundwork-log/.tester-runs"
+for i in 1 2 3 4; do rchk allow "6.4 tester run $i" "$(ragent "" groundwork:tester)"; done
+lchk "6.4 four runs recorded for the plan" "$([ "$(grep -c "$PLAN_REL" "$RUNS" 2>/dev/null)" = 4 ]; echo $?)" "$(cat "$RUNS" 2>/dev/null)"
+rchk block "6.4 tester run 5: hard stop" "$(ragent "" groundwork:tester)" "hard stop"
+rchk block "6.4 tester run 5, bare agent name" "$(ragent "" tester)" "report to the user"
+lchk "6.4 a blocked run is not recorded" "$([ "$(grep -c "$PLAN_REL" "$RUNS")" = 4 ]; echo $?)" ""
+rchk allow "6.4 a role-play run is not counted or blocked" "$(ragent "" groundwork:tester 'Role-play the customer flows of this plan.')"
+rchk allow "6.4 dev is not limited"                 "$(ragent "" groundwork:dev)"
+out="$(printf '%s' "$(ragent "" groundwork:tester)" | GROUNDWORK_MAX_VERIFY=6 bash "$ROLES" 2>&1)"; c=$?
+lchk "6.4 GROUNDWORK_MAX_VERIFY raises the limit" "$([ $c -eq 0 ]; echo $?)" "exit $c: $out"
+printf 'plan: plans/2026-09-01-0900-other.md\ntest-plan: plans/2026-09-01-0900-other-test-plan.md\n' > "$P/plans/.groundwork-active"
+rchk allow "6.4 another plan starts from zero" "$(ragent "" groundwork:tester)"
+check block "6.4 the model cannot reset the counter (log guard)" "$(bash_in 'rm plans/.groundwork-log/.tester-runs')"
+WORK_KEEP="$WORK"; WORK="$RWORK"; new_project r64b; WORK="$WORK_KEEP"
+rchk allow "6.4 no active work: not counted" "$(ragent "" groundwork:tester)"
+lchk "6.4 no active work: nothing written" "$([ ! -e "$P/plans/.groundwork-log" ]; echo $?)" ""
+
+# 6.5 dev có giới hạn số lượt
+r="$(awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {exit} f' "$HOOKS/../agents/dev.md" | grep -c '^maxTurns: 150$')"
+lchk "6.5 agents/dev.md has maxTurns: 150" "$([ "$r" = 1 ]; echo $?)" ""
+
+# 6.6 Không xóa marker khi chưa có report
+role_project r66
+for a in "" groundwork:dev; do
+  rchk block "6.6 '${a:-main}': rm the marker, no report"     "$(rbash "$a" 'rm plans/.groundwork-active')" "report"
+  rchk block "6.6 '${a:-main}': rm -f with a glob"            "$(rbash "$a" 'rm -f plans/.groundwork-a*')"
+  rchk block "6.6 '${a:-main}': mv the marker away"           "$(rbash "$a" 'mv plans/.groundwork-active /tmp/x')"
+done
+rchk allow "6.6 rewriting the marker is allowed"   "$(rbash "" "printf 'plan: $PLAN_REL\n' > plans/.groundwork-active")"
+rchk allow "6.6 other commands are untouched"      "$(rbash "" 'rm -rf node_modules && npm test')"
+printf '# Report\n' > "$P/${PLAN_REL%.md}-report.md"
+rchk allow "6.6 rm the marker once the report exists" "$(rbash "" 'rm plans/.groundwork-active')"
+
+# 6.7 Tắt được, và không có jq thì không làm gì
+role_project r67
+out="$(printf '%s' "$(rfile groundwork:ba "$P/src/app.js")" | GROUNDWORK_ROLE_LIMITS=0 bash "$ROLES" 2>&1)"; c=$?
+lchk "6.7 GROUNDWORK_ROLE_LIMITS=0: exit 0, silent" "$([ $c -eq 0 ] && [ -z "$out" ]; echo $?)" "exit $c: $out"
+r="$(jq -r '[.hooks.PreToolUse[] | select(.matcher | test("Agent")) | .hooks[].command | select(test("roles\\.sh"))] | length' "$HOOKS/hooks.json" 2>/dev/null)"
+lchk "6.7 hooks.json registers roles.sh for file tools, Bash and Agent" "$([ "${r:-0}" -ge 1 ]; echo $?)" "found $r"
 
 echo
 echo "passed: $PASS  failed: $FAIL"

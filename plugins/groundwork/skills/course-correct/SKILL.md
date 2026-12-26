@@ -1,55 +1,50 @@
 ---
 name: course-correct
-description: Make a small correction to work that already has a plan, test plan, or code, without restarting the whole planning process. Writes a new, short correction plan and correction test plan that point back to the originals and describe only what changes, leaves the original files untouched, then follows the same flow as feature-development - the user approves the plan, then the test plan, and implementation and verification run on their own. Run on demand, for when something in the plan turned out to be wrong, or the code doesn't do what the plan says.
-disable-model-invocation: true
+description: "Make a small correction to work that already has a plan, test plan or code, without planning it all again: something in the plan turned out wrong, a case was missed, or the code doesn't do what the plan says. Shows the user short correction cards to approve once, then writes a correction plan and correction test plan that point back to the originals and hold only what changes, leaves the original files untouched, and builds and verifies like pm-assistant. Use when the user corrects work that already has a plan in plans/."
 ---
 
 # Course Correct
 
 ## What this is for
 
-Sometimes you realize mid-build or after it that something is wrong: a rule in the plan was mistaken, a case was missed, or the code doesn't do what the plan says. Writing a full new plan and starting over is far too heavy for that. Just editing the code is too light, because the plan and test plan now describe something the code no longer does.
+Something turns out wrong mid-build or after it: a rule in the plan was mistaken, a case was missed, the code doesn't do what the plan says. A whole new plan is too heavy. Just editing the code is too light, because the plan and test plan would then describe something the code no longer does. Editing the old plan in place hides what changed, when and why.
 
-Editing the old plan in place is also a poor answer: nobody can tell afterwards what was changed, when, or why. So this skill leaves the original plan and test plan exactly as they are and writes a **correction plan** and a **correction test plan** next to them. Each points back to the original and contains only what changes. The history is then a chain of files that can be read in order, and the correction goes through the same review and build flow as any other work.
+So the original plan and test plan stay exactly as they are, and a **correction plan** and **correction test plan** are written next to them, each pointing back and holding only what changes. The history reads as a chain of files.
 
-## Step 1 — Find what exists
+This follows `pm-assistant` (who does what, how to write to the user, how to build, decide and report). Only what differs is described here.
 
-Find the original plan and test plan for this work in `plans/`, matching on topic rather than recency. If one of them has a `Corrects:` line, or a later file corrects it, follow the chain to the newest correction, because that is the current truth. If more than one chain could match, ask which one.
+## Step 1 - Find what exists
 
-If there is no plan at all, there's nothing to correct. Say so and suggest `feature-development` instead. Don't write a correction against nothing.
+Find the original plan and test plan in `plans/`, by topic. If one has a `Corrects:` line, or a later file corrects it, follow the chain: the newest correction is the current truth. Several chains could match: ask. No plan at all: there is nothing to correct; this is new work for `pm-assistant`.
 
-Check whether the work has a `-verification.md` file, and which tasks it shows as built and verified.
+Check for a `-verification.md` file and which tasks it shows as built and verified.
 
-## Step 2 — Work out what kind of correction this is
+## Step 2 - What kind of correction
 
-The kind of correction decides what the correction plan says:
+- **The plan is wrong:** the correction plan states the new truth for those parts.
+- **The plan is right, the code is wrong:** a bug. The original stays valid and the work brings the code in line. If no case catches the bug, that is the real gap: the correction test plan adds it.
+- **The test plan is wrong:** a case expects the wrong thing. The correction test plan replaces it; the correction plan is a few lines saying nothing else changes.
 
-- **The plan is wrong** — it says the wrong thing or misses something it should have covered. The correction plan states the new truth for those parts.
-- **The plan is right, the code is wrong** — this is a bug. The correction plan says the original stays valid and the work is bringing the code in line. If no test case catches the bug, that's the real gap, and the correction test plan adds the missing case.
-- **The test plan is wrong** — the plan and code are right, but a test case expects the wrong thing. The correction test plan replaces that case. The correction plan can be a few lines saying nothing in the original plan changes.
+Then trace what it touches: which original tasks, Contracts, Decisions and test-plan IDs, and whether those tasks are built. Have `tech-lead` or `dev` read the code, as `pm-assistant` Step 2 requires. If the correction changes something other code reads or writes, search for those readers and writers: a fix to one path that misses a second path reading the same data is how a correction comes back.
 
-Then trace what the correction touches: which original tasks, Contracts, Approaches, and test-plan IDs, and whether those tasks have been built.
+## Step 3 - Is it small?
 
-## Step 3 — Check it's actually small
+It is probably too big for a correction if it breaks one of the original Assumptions, changes the original Goal, changes a Contract others already depend on, or reworks most of the tasks. Tell the user what you found and let them decide; don't push on.
 
-This skill suits a correction that stays contained. It's probably too big if it:
+## Step 4 - Correction cards, approved once
 
-- breaks something listed under the original plan's Assumptions
-- changes the original plan's Goal
-- changes a Contract that other code or people already depend on
-- reworks most of the tasks, or a lot of code that's already built
+Show the correction as task cards, as `pm-assistant` Step 3 describes, with two additions per card:
 
-If any of these apply, tell the user what you found and why it looks bigger than a patch, then let them decide how to proceed. Don't start other skills yourself, and don't push on without their answer.
+- **Changes:** how it relates to the original ("replaces the Contract of original Task 2", "amends step 3 of original Task 3", "new").
+- In **Tests**, the original IDs it removes or replaces (`2.3 -> replaced by 5.1`), and the ones that must still hold.
 
-## Step 4 — Write the correction plan, then stop
+The Scenario says what was wrong before and what is true after. Then stop and wait for the approval.
 
-Use the same structure and rules as `writing-plans` (Contract, Approach, database changes, the boundary check for the Impact section, flagged concurrency decisions, plain English, no code), but write only what changes. If the correction changes something other code reads or writes, search for those readers and writers as `writing-plans` describes; a fix to one path that misses a second path reading the same data is the most common way a correction comes back. Get the real date and time from the system (e.g. `date +%Y-%m-%d-%H%M`), and save to:
+## Step 5 - Write the two files
 
-```
-plans/<YYYY-MM-DD-HHmm>-<slug>.md
-```
+Number the correction's tasks from the next number after the highest used in the original and any earlier correction (original has Tasks 1-4: the correction starts at Task 5), so test-plan IDs stay unique across the chain. Use a new timestamp and a slug that names the correction (`fix-retry-duplicate-handling`).
 
-`<slug>` names the correction, such as `fix-retry-duplicate-handling`.
+The correction plan follows `writing-plans`, with only what changes:
 
 ```markdown
 # Correction: <short title>
@@ -58,22 +53,25 @@ Corrects: plans/<original-plan>.md
 Earlier corrections: plans/<earlier-correction>.md (only if there are any)
 
 ## Overview
-What was wrong and why this correction is needed, in plain language.
+What was wrong and why this correction is needed.
 
 ## Goal
 What is true once the correction is in.
 
 ## Tasks
 
-### Task N: <short task name>
-**Changes:** one line saying how this relates to the original, for example "replaces the Contract of original Task 2", "amends step 3 of the Workflow of original Task 3", or "new".
+### Task N: <short name>
 
-**Goal:** what this task achieves.
+**Changes:** how this relates to the original.
 
-**Scenario / Depends on / Contract / Decisions / Rules / Workflow:** only the ones that change, in the same formats as `writing-plans`. Always include a Scenario that says what was wrong before and what is true after.
+**Scenario:** what was wrong before, what is true after.
+
+**Goal:** ...
+
+(Depends on / Database / Placement / Contract / Decisions / Rules / Workflow: only the ones that change.)
 
 ## Impact
-(only when the correction reaches beyond its own tasks) Same format as `writing-plans`.
+(only when the correction reaches beyond its own tasks)
 
 ## Unchanged
 Everything in the original plan that isn't listed above stays as it is.
@@ -82,21 +80,7 @@ Everything in the original plan that isn't listed above stays as it is.
 - ...
 ```
 
-Number the correction's tasks from the next number after the highest task number used in the original plan and any earlier corrections (original has Tasks 1-4, so the correction starts at Task 5). Then the test-plan IDs stay unique across the whole chain, and test code that carries an ID never collides.
-
-Put a blank line between every field and before and after every list or table.
-
-Write `plans/.groundwork-active` naming the correction plan and its test plan, as `feature-development` describes.
-
-Tell the user where it was saved, with a short recap. Then **stop and wait for approval**. This plan is where the user confirms the correction was understood correctly.
-
-## Step 5 — Write the correction test plan, then stop
-
-Once the plan is approved, follow `writing-test-plan` for the structure, the case format, the rules on merging cases and on cases that come from the Approach, and its `Existing tests that change` entries (old and new workflow for every existing test the correction changes), but cover only the correction's tasks. Use the same timestamp and slug as the correction plan:
-
-```
-plans/<YYYY-MM-DD-HHmm>-<slug>-test-plan.md
-```
+The correction test plan follows `writing-test-plan`, covering only the correction's tasks:
 
 ```markdown
 # Test Plan: <correction title>
@@ -114,34 +98,22 @@ Same as the original test plan, or only what differs.
 | 2.4 | removed | ... |
 
 ## Still must hold
-Original IDs that stay valid but sit close to the change, so they get checked again. IDs only, no copying of their content.
+Original IDs that stay valid but sit close to the change, so they are checked again. IDs only.
 - 2.1, 2.2
 
-## Task 5: <task name, matching the correction plan>
+## Task 5: <task name>
 
 ### 5.1 <case title>
 ...
 ```
 
-Leave out `Removed or replaced` and `Still must hold` when they have nothing in them. Don't edit the original test plan, and don't reuse or renumber an original ID.
+Leave out `Removed or replaced` and `Still must hold` when empty. Never edit the original files, and never reuse or renumber an original ID. Then write `plans/.groundwork-active` naming the correction plan and its test plan.
 
-Then **stop and wait for approval**, as `writing-test-plan` does. If a tool call is blocked, stop and ask the user. Don't work around it.
+## Step 6 - Build, verify, report
 
-## Step 6 — Build and verify, on its own
+As `pm-assistant` Steps 5 and 6, with two things specific to a correction:
 
-Once the test plan is approved, run the same loop as `feature-development`: `test-driven-development` over each task in the correction plan, without stopping between tasks, then `verify-change` once for the whole correction plan, in a fresh, independent agent. The stop conditions are the ones `test-driven-development` lists.
+- The tests for IDs under `Removed or replaced` are deleted or replaced, so no test guards behavior that was dropped.
+- The whole test suite runs, not only the new tests. A failure outside the correction is a regression to look into, not a test to edit.
 
-Two things are specific to a correction:
-
-- The tests for IDs under `Removed or replaced` get deleted or replaced, so no test is left guarding behavior that was dropped.
-- Run the whole test suite, not only the new tests, because a correction can break behavior other tasks rely on. A failure outside the correction is a regression to look into. Don't edit that test to make it pass unless the correction really does change what it should expect, and if it does, the correction plan and test plan need to say so.
-
-## Step 7 — Report and stop
-
-Tell the user:
-
-- where the correction plan, test plan, and verification file are
-- which test-plan IDs pass, including the `Still must hold` ones, and the result of the full test suite
-- anything you noticed but left alone
-
-Anything unrelated that you notice goes in this report, not in the change. Don't commit unless asked.
+The report also lists the `Still must hold` results and the full-suite result.

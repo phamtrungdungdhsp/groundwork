@@ -1,6 +1,17 @@
 {
-  "description": "groundwork (Claude Code only): while plans/.groundwork-active exists, record every Bash command and its output in plans/.groundwork-log/ and check that every pass in the verification file cites that log; at all times, block changes to that log; allow routine commits, pushes to feature branches, pull requests and temp-folder reads without a prompt, and block pushes to main, dev and staging; after every Edit, Write or MultiEdit of a file in the source folder of a project with .groundwork/layers, run its layer check and show any violation to Claude.",
+  "description": "groundwork (Claude Code only): at the start of every session, tell Claude it is the PM's assistant and which agent to call for what (GROUNDWORK_PM=0 turns it off); while plans/.groundwork-active exists, record every Bash command and its output in plans/.groundwork-log/ and check that every pass in the verification file cites that log; at all times, block changes to that log; keep each agent to its role (ba and tech-lead read-only, no agent edits the plan or test plan, the tester changes no code, a limit on verification rounds, no deleting the marker before the report); allow routine commits, pushes to feature branches, pull requests and temp-folder reads without a prompt, and block pushes to main, dev and staging; after every Edit, Write or MultiEdit of a file in the source folder of a project with .groundwork/layers, run its layer check and show any violation to Claude.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
@@ -18,6 +29,16 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/permissions.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/roles.sh\"",
             "timeout": 15
           }
         ]
